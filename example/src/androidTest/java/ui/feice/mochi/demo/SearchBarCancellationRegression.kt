@@ -1,0 +1,199 @@
+// Copyright 2026, mochi-compose contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package ui.feice.mochi.demo
+
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import ui.feice.mochi.R
+import ui.feice.mochi.basic.MochiSearchBar
+import ui.feice.mochi.basic.MochiSearchOverlay
+import ui.feice.mochi.theme.MochiTheme
+
+class SearchBarCancellationRegression {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private val events = mutableListOf<String>()
+    private lateinit var cancelLabel: String
+    private lateinit var clearLabel: String
+    private val field get() = ui.onNode(hasSetTextAction())
+    private val close get() = ui.onNodeWithContentDescription(cancelLabel)
+
+    private fun mount(overlay: Boolean = false, consumeUp: PointerEventPass? = null) {
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                MochiTheme {
+                    cancelLabel = stringResource(R.string.mochi_cancel)
+                    clearLabel = stringResource(R.string.mochi_clear)
+                    var query by remember { mutableStateOf("needle") }
+                    val update: (String) -> Unit = {
+                        events += "query:$it"
+                        query = it
+                    }
+                    val focus = LocalFocusManager.current
+                    val counting = remember(focus) {
+                        object : FocusManager by focus {
+                            override fun clearFocus(force: Boolean) {
+                                events += "blur"
+                                focus.clearFocus(force)
+                            }
+                        }
+                    }
+                    CompositionLocalProvider(LocalFocusManager provides counting) {
+                        if (overlay) {
+                            var expanded by remember { mutableStateOf(true) }
+                            MochiSearchOverlay(
+                                expanded = expanded,
+                                onExpandedChange = {
+                                    events += "expanded:$it"
+                                    expanded = it
+                                },
+                                query = query,
+                                onQueryChange = update,
+                            ) { }
+                        } else {
+                            Box(
+                                Modifier.pointerInput(consumeUp) {
+                                    if (consumeUp == null) return@pointerInput
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(consumeUp).changes.forEach {
+                                                if (it.changedToUpIgnoreConsumed()) it.consume()
+                                            }
+                                        }
+                                    }
+                                },
+                            ) {
+                                MochiSearchBar(
+                                    query = query,
+                                    onQueryChange = update,
+                                    onCancel = { events += "cancel" },
+                                    onSearch = { events += "search:$it" },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        field.performSemanticsAction(SemanticsActions.RequestFocus)
+        field.assertIsFocused()
+        ui.runOnIdle { events.clear() }
+    }
+
+    private fun unchanged() {
+        field.assertIsFocused().assertTextEquals("needle")
+        ui.runOnIdle { assertTrue(events.toString(), events.isEmpty()) }
+    }
+
+    private fun cancelledOnce() {
+        field.assertIsNotFocused().assertTextEquals("")
+        ui.runOnIdle { assertEquals(listOf("query:", "blur", "cancel"), events) }
+    }
+
+    @Test
+    fun interruptedAndOutAndBackDoNotCommitOrPoisonNextTap() {
+        mount()
+        close.performTouchInput { down(center) }
+        unchanged()
+        close.performTouchInput { cancel() }
+        unchanged()
+        close.performTouchInput {
+            down(center)
+            moveTo(Offset(-width.toFloat(), centerY))
+            moveTo(center)
+            up()
+        }
+        unchanged()
+        close.performTouchInput {
+            down(0, center)
+            down(1, center + Offset(2f, 0f))
+            up(1)
+            up(0)
+        }
+        unchanged()
+        close.performTouchInput { click() }
+        cancelledOnce()
+    }
+
+    @Test
+    fun consumedBeforeButtonDoesNotCancel() {
+        mount(consumeUp = PointerEventPass.Initial)
+        close.performTouchInput { click() }
+        unchanged()
+    }
+
+    @Test
+    fun consumedByParentInMainDoesNotCancel() {
+        mount(consumeUp = PointerEventPass.Main)
+        close.performTouchInput { click() }
+        unchanged()
+    }
+
+    @Test
+    fun accessibilityCancelDuringEditorPressSurvivesRelease() {
+        mount()
+        field.performTouchInput { down(center) }
+        close.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        cancelledOnce()
+        ui.onRoot().performTouchInput { up() }
+        cancelledOnce()
+    }
+
+    @Test
+    fun accessibilityCancelDuringClosePressDoesNotDoubleCommit() {
+        mount()
+        close.performTouchInput { down(center) }
+        close.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        ui.onRoot().performTouchInput { up() }
+        cancelledOnce()
+    }
+
+    @Test
+    fun clearKeepsFocusAndImeSearchUsesLatestQuery() {
+        mount()
+        ui.onNodeWithContentDescription(clearLabel).performSemanticsAction(SemanticsActions.OnClick)
+        field.assertIsFocused().assertTextEquals("")
+        field.performTextReplacement("new")
+        field.performImeAction()
+        ui.runOnIdle { assertEquals(listOf("query:", "query:new", "search:new"), events) }
+        field.assertIsFocused()
+    }
+
+    @Test
+    fun overlayDoesNotRepeatFieldSideEffects() {
+        mount(overlay = true)
+        close.performTouchInput { click() }
+        ui.runOnIdle { assertEquals(listOf("query:", "blur", "expanded:false"), events) }
+    }
+}

@@ -408,6 +408,8 @@ private fun SearchAction(
                             val event = awaitPointerEvent(PointerEventPass.Final)
                             val change = event.changes.singleOrNull() ?: break
                             if (change.id != down.id || change.isConsumed || !inside(change.position)) break
+                            // 合批移动的末点可能已回到热区；中途越界仍取消本次点击。
+                            if (change.historical.any { !inside(it.position) }) break
                             if (!change.pressed) {
                                 if (event.type == PointerEventType.Release && change.changedToUp()) {
                                     change.consume()

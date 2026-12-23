@@ -14,11 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
@@ -51,7 +53,7 @@ class SearchBarCancellationRegression {
     private val field get() = ui.onNode(hasSetTextAction())
     private val close get() = ui.onNodeWithContentDescription(cancelLabel)
 
-    private fun mount(overlay: Boolean = false, consumeUp: PointerEventPass? = null) {
+    private fun mount(overlay: Boolean = false, consumeUp: PointerEventPass? = null, observer: Modifier = Modifier) {
         ui.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 MochiTheme {
@@ -85,7 +87,7 @@ class SearchBarCancellationRegression {
                             ) { }
                         } else {
                             Box(
-                                Modifier.pointerInput(consumeUp) {
+                                observer.pointerInput(consumeUp) {
                                     if (consumeUp == null) return@pointerInput
                                     awaitPointerEventScope {
                                         while (true) {
@@ -121,6 +123,72 @@ class SearchBarCancellationRegression {
     private fun cancelledOnce() {
         field.assertIsNotFocused().assertTextEquals("")
         ui.runOnIdle { assertEquals(listOf("query:", "blur", "cancel"), events) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun pressWithBatchedMove(leavesTarget: Boolean) {
+        val moves = mutableListOf<List<Offset>>()
+        val releases = mutableListOf<Offset>()
+        mount(
+            observer = Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var origin = Offset.Zero
+                    while (true) {
+                        // 父级 Final 在按钮 Final 之前，只观察实际送达的样本，不消费手势。
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val change = event.changes.single()
+                        when (event.type) {
+                            PointerEventType.Press -> origin = change.position
+                            PointerEventType.Move -> {
+                                check(!change.isConsumed)
+                                moves.add(change.historical.map { it.position - origin } + (change.position - origin))
+                            }
+                            PointerEventType.Release -> {
+                                check(!change.isConsumed)
+                                releases.add(change.position - origin)
+                            }
+                        }
+                    }
+                }
+            },
+        )
+        val bounds = close.fetchSemanticsNode().boundsInRoot
+        val start = bounds.center
+        val root = ui.onRoot()
+        val inward = if (start.x > root.fetchSemanticsNode().boundsInRoot.center.x) -1f else 1f
+        val outside = Offset(inward * (bounds.width + with(ui.density) { 44.dp.toPx() }), 0f)
+        val first = if (leavesTarget) outside else Offset(inward * 3f, 0f)
+        val second = Offset(inward * 2f, 0f)
+        val returned = Offset(inward, 0f)
+        // 根坐标同时适用于当前位置和历史点；返回点不能等于按下点，否则 Android 可能丢弃 MOVE。
+        root.performTouchInput {
+            down(0, start)
+            updatePointerTo(0, start + returned)
+            moveWithHistory(listOf(-12L, -6L), listOf(start + first, start + second), delayMillis = 18L)
+            up(0)
+        }
+        ui.runOnIdle {
+            val samples = moves.single()
+            assertEquals(3, samples.size)
+            listOf(first, second, returned).forEachIndexed { index, expected ->
+                assertTrue((samples[index] - expected).getDistance() < 0.5f)
+            }
+            assertTrue((releases.single() - returned).getDistance() < 0.5f)
+        }
+    }
+
+    @Test
+    fun batchedExitAndReturnRejectsReleaseButNotNextTap() {
+        pressWithBatchedMove(leavesTarget = true)
+        unchanged()
+        close.performTouchInput { click() }
+        cancelledOnce()
+    }
+
+    @Test
+    fun batchedInsideHistoryStillCancelsOnce() {
+        pressWithBatchedMove(leavesTarget = false)
+        cancelledOnce()
     }
 
     @Test

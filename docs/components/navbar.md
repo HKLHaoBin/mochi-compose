@@ -365,6 +365,34 @@ fun BarSearchRow(query: String, onQueryChange: (String) -> Unit, onFilter: () ->
 |---|---|---|
 | `Height` | `36.dp` | Default capsule height for `MochiSearchBar` |
 
+### In-place expansion (opt-in overload)
+
+The original overload keeps its layout. In either version the inner clear button only calls `onQueryChange("")` and leaves editing active. The separate circular close button clears the query, releases editor focus and notifies the caller once, in that order. A system cancellation, leaving the touch target (even if the finger returns), an incomplete gesture or a consumed release does not close search. The accessibility click is independent, including while a finger rests on the editor. `MochiSearchOverlay` forwards the close request without repeating the clear or blur.
+
+```kotlin
+@Composable
+fun SettingsSearch(query: String, update: (String) -> Unit, inTopBar: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    MochiSearchBar(
+        query = query,
+        onQueryChange = update,
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        collapseToIcon = inTopBar,
+        height = if (inTopBar) MochiButtonDefaults.BarItemSize else 48.dp,
+    )
+}
+```
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `expanded` | `Boolean` | Required | Controlled target. Opening requests focus once; external collapse preserves the query. |
+| `onExpandedChange` | `(Boolean) -> Unit` | Required | Write the target back. `false` replaces `onCancel` in this overload; do not clear again. |
+| `collapseToIcon` | `Boolean` | `true` | Collapse to the end magnifier; `false` keeps a full field that expands on focus. |
+| `height` | `Dp` | `MochiButtonDefaults.Height` (`48.dp`) | Shared capsule height and close diameter. |
+
+Reserve a bounded slot wide enough for the editor, `8.dp` gap and close button. Use the top bar with a dock; on secondary pages without the dock, place the full field above the navigation bar and IME. Keep it outside keyed results. Stretch, adhesion, neck thinning and separation share one reversible progress value; reduced motion goes straight to the target. Glass uses the bar backdrop, otherwise the shapes use a solid fill. `NavBarPage` illustrates keyed group and row filtering, not a second input.
+
 ---
 
 ## Search Overlay (MochiSearchOverlay)

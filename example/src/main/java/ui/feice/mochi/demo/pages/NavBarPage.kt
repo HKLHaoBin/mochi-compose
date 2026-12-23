@@ -3,17 +3,21 @@
 
 package ui.feice.mochi.demo.pages
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.MochiBarButton
+import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.demo.catalog.CatalogEntry
@@ -25,11 +29,13 @@ import ui.feice.mochi.demo.common.demoItem
 import ui.feice.mochi.demo.common.tile
 import ui.feice.mochi.demo.routeTitle
 import ui.feice.mochi.demo.tr
+import ui.feice.mochi.effect.content.MochiBlurVisibility
+import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.list.MochiListSectionFooter
+import ui.feice.mochi.list.MochiListSectionHeader
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
@@ -39,15 +45,12 @@ import ui.feice.mochi.theme.MochiTheme
 fun NavBarPage(entry: CatalogEntry, modifier: Modifier = Modifier) {
     val cs = MochiTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val reduceMotion = mochiReduceMotion()
     var editing by rememberSaveable { mutableStateOf(false) }
     val trimmed = query.trim()
     val shown = remember(trimmed) { Settings.filter { trimmed.isEmpty() || it.first.contains(trimmed, ignoreCase = true) } }
-    val groupedRows = remember(shown) {
-        Groups.mapNotNull { (header, names) ->
-            val rows = shown.filter { it.first in names }
-            if (rows.isEmpty()) null else header to rows
-        }
-    }
+    val groupedRows = Groups.map { (header, names) -> header to Settings.filter { it.first in names } }
 
     MochiLazyCompactTitleScaffold(
         title = entry.title,
@@ -61,7 +64,15 @@ fun NavBarPage(entry: CatalogEntry, modifier: Modifier = Modifier) {
         actions = {
             MochiBarButton(if (editing) tr("完成") else tr("编辑"), onClick = { editing = !editing }, navId = "navbar.primary")
         },
-        searchBar = { MochiSearchBar(query, { query = it }) },
+        searchBar = {
+            MochiSearchBar(
+                query = query,
+                onQueryChange = { query = it },
+                expanded = expanded,
+                onExpandedChange = { expanded = it },
+                height = MochiButtonDefaults.BarItemSize,
+            )
+        },
     ) {
         if (shown.isEmpty()) {
             demoItem(key = "empty") {
@@ -75,23 +86,34 @@ fun NavBarPage(entry: CatalogEntry, modifier: Modifier = Modifier) {
             }
         }
         groupedRows.forEach { (header, rows) ->
-            demoItem(key = "group-$header") {
-                MochiListSection(header = if (trimmed.isEmpty()) header else null) {
-                    rows.forEach { (name, glyph) ->
-                        MochiListRow(
-                            name,
-                            onClick = {},
-                            chevron = !editing,
-                            leadingStyle = MochiListLeadingStyle.Tile,
-                            leading = {
-                                AppIcon(
-                                    glyph,
-                                    Tone.Neutral.tile(),
-                                    MochiListDefaults.LeadingSize,
-                                    corner = MochiListDefaults.LeadingCorner,
-                                )
-                            },
-                        )
+            if (rows.none { it in shown }) return@forEach
+            item(key = "group-$header") {
+                Column(if (reduceMotion) Modifier else Modifier.animateItem()) {
+                    MochiBlurVisibility(visible = trimmed.isEmpty()) { MochiListSectionHeader(header) }
+                    // 行本身驱动高度，不让卡片再追一遍。过滤时保留未移除行的身份。
+                    MochiListCard(animateHeight = false) {
+                        rows.forEach { row ->
+                            val (name, glyph) = row
+                            key(name) {
+                                MochiBlurVisibility(visible = row in shown) {
+                                    MochiListRow(
+                                        name,
+                                        onClick = {},
+                                        chevron = !editing,
+                                        enabled = row in shown,
+                                        leadingStyle = MochiListLeadingStyle.Tile,
+                                        leading = {
+                                            AppIcon(
+                                                glyph,
+                                                Tone.Neutral.tile(),
+                                                MochiListDefaults.LeadingSize,
+                                                corner = MochiListDefaults.LeadingCorner,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

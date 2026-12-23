@@ -365,6 +365,34 @@ fun BarSearchRow(query: String, onQueryChange: (String) -> Unit, onFilter: () ->
 |---|---|---|
 | `Height` | `36.dp` | `MochiSearchBar` 输入胶囊默认高度 |
 
+### 原位展开（可选重载）
+
+原重载保留旧布局。两个版本中，框内清除钮只调用 `onQueryChange("")`，不结束编辑。独立圆形关闭钮依次清空查询、释放编辑焦点、通知调用方，各一次。系统取消、滑出热区（包括再滑回）、手势不完整或抬起已被消费都不会关闭搜索。读屏点击独立生效，即使此时手指正按住编辑区。`MochiSearchOverlay` 只转发关闭请求，不再重复清空或清焦。
+
+```kotlin
+@Composable
+fun SettingsSearch(query: String, update: (String) -> Unit, inTopBar: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    MochiSearchBar(
+        query = query,
+        onQueryChange = update,
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        collapseToIcon = inTopBar,
+        height = if (inTopBar) MochiButtonDefaults.BarItemSize else 48.dp,
+    )
+}
+```
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `expanded` | `Boolean` | 必填 | 受控目标。展开请求一次焦点；外部收起保留查询。 |
+| `onExpandedChange` | `(Boolean) -> Unit` | 必填 | 调用方回写目标。此重载用 `false` 代替 `onCancel`，无需再次清空。 |
+| `collapseToIcon` | `Boolean` | `true` | 收至栏尾放大镜；`false` 保留整条输入框，聚焦即展开。 |
+| `height` | `Dp` | `MochiButtonDefaults.Height`（`48.dp`） | 输入胶囊高度与关闭钮直径。 |
+
+提供有界宽度，留足编辑区、`8.dp` 间隔和关闭钮的位置。有底栏时用顶栏；无底栏的二级页把完整输入框放在底部，避让导航栏与软键盘。搜索栏放在带键的过滤结果之外。拉伸、黏连、拉细、分裂共用同一可反向的进度；减动时直接到达目标。玻璃取样栏背景，否则以纯色绘制。`NavBarPage` 演示分组与行按稳定键过滤，不另建输入框。
+
 ---
 
 ## 搜索浮层（MochiSearchOverlay）

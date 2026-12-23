@@ -31,11 +31,13 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import ui.feice.mochi.R
+import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSearchOverlay
 import ui.feice.mochi.theme.MochiTheme
@@ -195,5 +197,80 @@ class SearchBarCancellationRegression {
         mount(overlay = true)
         close.performTouchInput { click() }
         ui.runOnIdle { assertEquals(listOf("query:", "blur", "expanded:false"), events) }
+    }
+
+    @Test
+    fun expansionKeepsOneEditorAcrossTypingAndReversalDoesNotClearQuery() {
+        var expanded by mutableStateOf(false)
+        var query by mutableStateOf("")
+        lateinit var openLabel: String
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                MochiTheme {
+                    openLabel = stringResource(R.string.mochi_search)
+                    MochiSearchBar(
+                        query = query,
+                        onQueryChange = { query = it },
+                        expanded = expanded,
+                        onExpandedChange = { expanded = it },
+                        cancelText = "Close search",
+                    )
+                }
+            }
+        }
+        field.assertDoesNotExist()
+        ui.mainClock.autoAdvance = false
+        ui.onNodeWithContentDescription(openLabel).performTouchInput { click() }
+        ui.mainClock.advanceTimeBy(96)
+        val editorId = field.fetchSemanticsNode().id
+        field.assertIsFocused().performTextReplacement("typed")
+        ui.mainClock.advanceTimeBy(48)
+        assertEquals(editorId, field.fetchSemanticsNode().id)
+        field.assertIsFocused().assertTextEquals("typed")
+        ui.runOnUiThread { expanded = false }
+        ui.mainClock.advanceTimeBy(48)
+        ui.runOnUiThread { expanded = true }
+        ui.mainClock.autoAdvance = true
+        field.assertIsFocused().assertTextEquals("typed")
+        ui.onNodeWithContentDescription("Close search").performTouchInput { click() }
+        field.assertDoesNotExist()
+        ui.runOnIdle { assertEquals("", query) }
+    }
+
+    @Test
+    fun reducedMotionBottomBarRetainsEditorAndDistinguishesClearFromClose() {
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                MochiTheme {
+                    var expanded by remember { mutableStateOf(false) }
+                    var query by remember { mutableStateOf("text") }
+                    clearLabel = stringResource(R.string.mochi_clear)
+                    cancelLabel = "Close search"
+                    CompositionLocalProvider(LocalMochiReduceMotion provides true) {
+                        MochiSearchBar(
+                            query = query,
+                            onQueryChange = { query = it },
+                            expanded = expanded,
+                            onExpandedChange = {
+                                events += "expanded:$it"
+                                expanded = it
+                            },
+                            collapseToIcon = false,
+                            cancelText = cancelLabel,
+                        )
+                    }
+                }
+            }
+        }
+        val id = field.fetchSemanticsNode().id
+        field.performSemanticsAction(SemanticsActions.RequestFocus)
+        ui.onNodeWithContentDescription(clearLabel).performSemanticsAction(SemanticsActions.OnClick)
+        field.assertIsFocused().assertTextEquals("")
+        assertEquals(id, field.fetchSemanticsNode().id)
+        assertEquals(with(ui.density) { 48.dp.roundToPx() }, close.fetchSemanticsNode().size.height)
+        close.performSemanticsAction(SemanticsActions.OnClick)
+        field.assertIsNotFocused()
+        close.assertDoesNotExist()
+        ui.runOnIdle { assertEquals(listOf("expanded:true", "expanded:false"), events) }
     }
 }

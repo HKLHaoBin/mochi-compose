@@ -67,9 +67,16 @@ import ui.feice.mochi.navigation.LocalMochiNavEntry
  * [leaving]：前景开始离开（关闭动画一开始）就返回 true。从这一刻起新按下的手指整个手势都直接落到下面的页面上，
  * 浮层只管把收起动画画完，不再拦着等动画结束；已经按在浮层上的那一下（比如拖着面板往下甩）照常走完。
  * [needsBackdrop]：纯色浮层（如 Toast、纯色面板）传 false，避免唤醒底下页面的全屏背景离屏录制。
+ * [isolated]：需要独立放行 DOWN 的槽使用独立宿主。共享宿主中只要还有一个活动槽，
+ * Compose 就仍能命中其他槽尚未卸载的手势节点；不能靠在手势内忽略事件把它还给下层。
  */
 @Composable
-internal fun InWindowOverlay(leaving: () -> Boolean = { false }, needsBackdrop: Boolean = true, content: @Composable () -> Unit) {
+internal fun InWindowOverlay(
+    leaving: () -> Boolean = { false },
+    needsBackdrop: Boolean = true,
+    isolated: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val hostView = LocalView.current
     val parent = rememberCompositionContext()
     val locals = currentCompositionLocalContext
@@ -86,11 +93,11 @@ internal fun InWindowOverlay(leaving: () -> Boolean = { false }, needsBackdrop: 
         slot.leaving = leaving
         if (slot.content !== content) slot.content = content
     }
-    DisposableEffect(hostView, slot) {
+    DisposableEffect(hostView, slot, isolated) {
         val decor = hostView.rootView as? ViewGroup ?: return@DisposableEffect onDispose {}
         val treeContext = hostView.findViewTreeCompositionContext()
-        val existing = if (treeContext != null) decor.findSharedOverlayHost() else null
-        val host = if (existing != null && !existing.usesFallbackContext && existing.parent === decor) {
+        val existing = if (treeContext != null && !isolated) decor.findSharedOverlayHost() else null
+        val host = if (existing != null && existing.parent === decor) {
             updateWrapParamsIfNeeded(decor, existing)
             if (decor.getChildAt(decor.childCount - 1) !== existing) existing.bringToFront()
             existing.resetTouchPassing()
@@ -101,7 +108,7 @@ internal fun InWindowOverlay(leaving: () -> Boolean = { false }, needsBackdrop: 
             existing
         } else {
             OverlayHost(hostView.context).apply {
-                usesFallbackContext = treeContext == null
+                privateHost = isolated || treeContext == null
                 resetTouchPassing()
                 slots.add(slot)
                 composeView.setParentCompositionContext(treeContext ?: parent)
@@ -113,7 +120,7 @@ internal fun InWindowOverlay(leaving: () -> Boolean = { false }, needsBackdrop: 
             host.slots.removeAll { it === slot }
             if (host.slots.isEmpty()) {
                 host.resetTouchPassing()
-                if (host.usesFallbackContext) {
+                if (host.privateHost) {
                     if (host.hasFocus()) {
                         DecorFocusGuard.blockForRemoval(decor) { host.visibility = View.GONE }
                     } else {
@@ -266,7 +273,7 @@ private fun updateWrapParamsIfNeeded(decor: ViewGroup, host: OverlayHost) {
 private fun ViewGroup.findSharedOverlayHost(): OverlayHost? {
     for (i in childCount - 1 downTo 0) {
         val child = getChildAt(i)
-        if (child is OverlayHost && !child.usesFallbackContext && child.parent === this) return child
+        if (child is OverlayHost && !child.privateHost && child.parent === this) return child
     }
     return null
 }
@@ -313,7 +320,7 @@ internal fun View.hasMochiOverlay(): Boolean {
 private class OverlayHost(context: Context) : FrameLayout(context) {
     val slots = mutableStateListOf<OverlaySlot>()
     val composeView = ComposeView(context)
-    var usesFallbackContext = false
+    var privateHost = false
     private var passing = false
 
     val hasActiveOverlays: Boolean get() = slots.isNotEmpty()

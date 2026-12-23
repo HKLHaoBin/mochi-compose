@@ -47,6 +47,13 @@ toast.show(
 )
 ```
 
+For a non-blocking notice below the navigation bar, use the same host and call one of these from the corresponding event:
+
+```kotlin
+toast.showPassive("Autosaved")
+toast.showPassive("Deleted", undoLabel = "Undo") { restoreDeletedItem() }
+```
+
 ## Parameters and Defaults
 
 ### `MochiNotificationHost`
@@ -116,6 +123,7 @@ toast.show(
 | Name | Type / Signature | Description |
 |---|---|---|
 | `show(...)` | `fun show(...)` | Shows a capsule toast or morphs the active capsule to new content in place. |
+| `showPassive(...)` | `fun showPassive(...)` | Shows a read-only live region with an optional separate Undo button. |
 | `dismiss()` | `fun dismiss()` | Dismisses the active capsule toast. |
 
 `MochiToastState.show(...)` parameters (stored as `@Immutable class MochiToastData` properties `title`, `subtitle`, `icon`, `durationMillis`, `onClick`, and `feedback`):
@@ -128,6 +136,19 @@ toast.show(
 | `durationMillis` | `Long` | `2200` | Auto-dismiss duration in milliseconds; paused while pressed, keeping at least `800ms` after release. |
 | `feedback` | `MochiFeedbackKind` | `MochiFeedbackKind.Subtle` | Semantic haptic and sound cue level on arrival (coalesced silently if an active touch haptic fired within the last `120ms`). |
 | `onClick` | `(() -> Unit)?` | `null` | Invoked when the capsule is tapped before dismissing; `null` dismisses on tap without an extra action. |
+
+`MochiToastState.showPassive(...)` parameters:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `title` | `String` | Required | Primary message. |
+| `subtitle` | `String?` | `null` | Optional second line. |
+| `durationMillis` | `Long` | `2200` | Time after entry; touching the message does not pause it. |
+| `feedback` | `MochiFeedbackKind` | `MochiFeedbackKind.Subtle` | Arrival feedback. |
+| `undoLabel` | `String?` | `null` | Nonblank localized button text; supply both Undo parameters or neither. |
+| `onUndo` | `(() -> Unit)?` | `null` | Only the separate button invokes this, after dismissing the current notice. |
+
+The passive capsule fades in from `-8.dp` to `0.dp`, centered `56.dp` below the top safe inset. Taps and drags on the message go to the next eligible overlay or the page, including during transitions. The message has no tap or dismiss action. Use a non-interactive host modifier and do not add a second Undo target. `show(onClick = null)` still dismisses on tap. The banner motion and gestures below refer to `show`, not `showPassive`.
 
 `MochiToastDefaults` geometry constants:
 

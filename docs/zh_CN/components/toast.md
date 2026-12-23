@@ -47,6 +47,13 @@ toast.show(
 )
 ```
 
+导航栏下方的非阻塞提示复用同一宿主，在对应事件中任选一种调用：
+
+```kotlin
+toast.showPassive("已自动保存")
+toast.showPassive("已删除", undoLabel = "撤销") { restoreDeletedItem() }
+```
+
 ## 参数与默认值
 
 ### `MochiNotificationHost`
@@ -116,6 +123,7 @@ toast.show(
 | 名称 | 类型 / 签名 | 说明 |
 |---|---|---|
 | `show(...)` | `fun show(...)` | 显示胶囊提示，或在已有提示显示时原地变形切换至新内容。 |
+| `showPassive(...)` | `fun showPassive(...)` | 显示可读屏的只读提示，可选独立撤销按钮。 |
 | `dismiss()` | `fun dismiss()` | 收起当前显示的胶囊提示。 |
 
 `MochiToastState.show(...)` 参数（对应不可变快照 `@Immutable class MochiToastData` 的公开属性 `title`、`subtitle`、`icon`、`durationMillis`、`onClick` 与 `feedback`）：
@@ -128,6 +136,19 @@ toast.show(
 | `durationMillis` | `Long` | `2200` | 自动收起前的停留时长（毫秒）；按住期间暂停计时，松手后至少保留 `800ms`。 |
 | `feedback` | `MochiFeedbackKind` | `MochiFeedbackKind.Subtle` | 弹出时的语义触感与音效等级（前 `120ms` 内发生过主动触摸震动时自动静默合并）。 |
 | `onClick` | `(() -> Unit)?` | `null` | 轻点胶囊时执行的回调，执行后收起；为 `null` 时轻点仅收起。 |
+
+`MochiToastState.showPassive(...)` 参数：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `title` | `String` | 必填 | 提示主标题。 |
+| `subtitle` | `String?` | `null` | 可选第二行。 |
+| `durationMillis` | `Long` | `2200` | 进场后的停留时长（毫秒）；触摸正文不暂停。 |
+| `feedback` | `MochiFeedbackKind` | `MochiFeedbackKind.Subtle` | 到达时的反馈等级。 |
+| `undoLabel` | `String?` | `null` | 非空白的本地化按钮文字；撤销参数须成对提供或同时省略。 |
+| `onUndo` | `(() -> Unit)?` | `null` | 仅独立按钮触发，先收起当前提示再回调。 |
+
+被动胶囊在顶部安全区下方 `56.dp` 居中，从 `-8.dp` 弹性淡入到 `0.dp`。包括转场期间，正文上的轻点和拖动均交给下一个可命中的浮层或页面。正文无点击或关闭动作。宿主修饰符不要添加交互，也不要重复放置撤销按钮。`show(onClick = null)` 仍可轻点收起。下文横幅式动效与手势适用于 `show`，不适用于 `showPassive`。
 
 `MochiToastDefaults` 几何常量：
 

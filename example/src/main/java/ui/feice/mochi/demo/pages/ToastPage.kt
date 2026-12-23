@@ -166,6 +166,22 @@ fun ToastPage(entry: CatalogEntry, modifier: Modifier = Modifier) {
                 DemoFooterSlot(last ?: tr("点一行弹出提示，按住暂停，往上甩收起。"))
             }
         }
+        demoItem(key = "passive-toast") {
+            MochiListSection(header = tr("非阻塞提示", "Non-blocking toasts", "Avisos no bloqueantes")) {
+                MochiListRow(
+                    tr("自动保存", "Autosave", "Guardado automático"),
+                    onClick = { toast.showPassive(tr("已自动保存", "Autosaved", "Guardado automáticamente")) },
+                )
+                MochiListRow(
+                    tr("删除"),
+                    onClick = {
+                        val previous = last
+                        last = tr("已移到回收站")
+                        toast.showPassive(tr("已移到回收站"), undoLabel = tr("撤销", "Undo", "Deshacer")) { last = previous }
+                    },
+                )
+            }
+        }
     }
     MochiNotificationHost(notification)
     MochiToastHost(toast)

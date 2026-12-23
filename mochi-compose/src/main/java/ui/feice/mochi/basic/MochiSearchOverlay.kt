@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -100,6 +102,7 @@ public fun MochiSearchOverlay(
     val reduceMotion by rememberUpdatedState(mochiReduceMotion())
     val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
     val focusManager = LocalFocusManager.current
+    var contentHasFocus by remember { mutableStateOf(false) }
     val feedback = MochiTheme.feedback
     val currentFeedback by rememberUpdatedState(feedback)
     val scope = rememberCoroutineScope()
@@ -116,7 +119,7 @@ public fun MochiSearchOverlay(
 
     LaunchedEffect(expanded, reduceMotion, progressOverride != null) {
         if (progressOverride != null) return@LaunchedEffect
-        if (!expanded) {
+        if (!expanded && contentHasFocus) {
             focusManager.clearFocus()
         }
         val goal = if (expanded) 1f else 0f
@@ -237,7 +240,11 @@ public fun MochiSearchOverlay(
                         }
                     },
                     onDragEnd = { settlePull(0f) },
-                    onDragCancel = { settlePull(0f) },
+                    onDragCancel = {
+                        rawPullPx = 0f
+                        armed = false
+                        scope.launch { pullY.animateTo(0f, controlPxSpec) }
+                    },
                 )
             },
     ) {
@@ -289,6 +296,8 @@ public fun MochiSearchOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onFocusChanged { contentHasFocus = it.hasFocus }
+                    .focusGroup()
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .graphicsLayer {
@@ -328,11 +337,7 @@ public fun MochiSearchOverlay(
                             onQueryChange = onQueryChange,
                             placeholder = placeholder,
                             onSearch = onSearch,
-                            onCancel = {
-                                onQueryChange("")
-                                focusManager.clearFocus()
-                                currentOnExpandedChange(false)
-                            },
+                            onCancel = { currentOnExpandedChange(false) },
                             height = 44.dp,
                         )
                     }

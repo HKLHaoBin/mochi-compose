@@ -6,6 +6,8 @@ package ui.feice.mochi.basic
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -25,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -42,6 +45,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -54,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import ui.feice.mochi.R
 import ui.feice.mochi.anim.MochiMotionTokens
+import ui.feice.mochi.basic.parts.MinTouchTarget
 import ui.feice.mochi.basic.parts.mochiPointerInput
 import ui.feice.mochi.effect.glass.GlassRole
 import ui.feice.mochi.effect.glass.GlassSurface
@@ -94,6 +101,8 @@ public fun MochiSearchBar(
     val ts = MochiTheme.textStyles
     val feedback = MochiTheme.feedback
     var focused by remember { mutableStateOf(false) }
+    var editSession by remember { mutableStateOf(Any()) }
+    val session = editSession
     val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
     val pState = animateFloatAsState(if (focused) 1f else 0f, MochiMotionTokens.Control, label = "cancel")
@@ -123,7 +132,7 @@ public fun MochiSearchBar(
                 Modifier
                     .matchParentSize()
                     .then(if (glass == null) Modifier.background(fieldColor, MochiCapsule) else Modifier)
-                    .mochiPointerInput(fieldInteraction) {
+                    .mochiPointerInput(fieldInteraction, session) {
                         detectTapGestures(
                             onPress = { offset ->
                                 val press = PressInteraction.Press(offset)
@@ -133,7 +142,7 @@ public fun MochiSearchBar(
                                 } finally {
                                     fieldInteraction.emit(PressInteraction.Release(press))
                                 }
-                                if (released) requester.requestFocus()
+                                if (released && session === editSession) requester.requestFocus()
                             },
                         )
                     }
@@ -146,19 +155,22 @@ public fun MochiSearchBar(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     // 占位文字淡入淡出，不瞬切（和 MochiTextField 同一个）
                     FieldPlaceholder(placeholder, query.isEmpty(), ts.bodyLarge, hint)
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = inputStyle,
-                        cursorBrush = cursorBrush,
-                        keyboardOptions = SearchBarKeyboardOptions,
-                        keyboardActions = keyboardActions,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(requester)
-                            .onFocusChanged { focused = it.isFocused },
-                    )
+                    // 只有明确取消才结束编辑会话：撤销编辑区仍按住的手势，避免松手重新聚焦。
+                    key(session) {
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = inputStyle,
+                            cursorBrush = cursorBrush,
+                            keyboardOptions = SearchBarKeyboardOptions,
+                            keyboardActions = keyboardActions,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(requester)
+                                .onFocusChanged { focused = it.isFocused },
+                        )
+                    }
                 }
                 // 清除按钮占位一直保留，只在原地缩放淡入淡出（固定位置的小按钮不随占位增长滑进来）
                 val clearLabel = stringResource(R.string.mochi_clear)
@@ -167,7 +179,7 @@ public fun MochiSearchBar(
                     if (query.isNotEmpty()) MochiMotionTokens.Pop else MochiMotionTokens.Settle,
                     label = "clear",
                 )
-                val showClear by remember { derivedStateOf { query.isNotEmpty() || clearState.value > 0.001f } }
+                val showClear = query.isNotEmpty() || clearState.value > 0.001f
                 Box(
                     Modifier
                         .size(width = 32.dp, height = height)
@@ -224,26 +236,95 @@ public fun MochiSearchBar(
                     },
             ) {
                 CompositionLocalProvider(LocalBarControlGlass provides (glass ?: LocalBarControlGlass.current)) {
-                    MochiIconButton(
-                        onClick = {
-                            onQueryChange("")
-                            focus.clearFocus()
-                            onCancel()
-                        },
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .semantics { contentDescription = cancelText },
-                        enabled = focused,
-                        // iOS 26 搜索栏旁的取消钮是玻璃圆钮；栏里有真实背景来源时随栏取样，否则退回同色底
-                        style = MochiButtonStyle.Glass,
-                        colors = MochiButtonDefaults.colors(
-                            MochiButtonStyle.Glass,
-                        ).copy(container = fieldColor, pressedContainer = fieldColor, content = cs.onSurface),
-                        size = height,
-                    ) { ClearGlyph(cs.onSurface, glyphSize = 12.dp, stroke = 1.8.dp) }
+                    key(session) {
+                        SearchAction(
+                            label = cancelText,
+                            enabled = focused,
+                            height = height,
+                            container = fieldColor,
+                            modifier = Modifier.padding(start = 8.dp),
+                            onClick = {
+                                if (focused && session === editSession) {
+                                    editSession = Any()
+                                    onQueryChange("")
+                                    focus.clearFocus()
+                                    onCancel()
+                                }
+                            },
+                        ) { ClearGlyph(cs.onSurface, glyphSize = 12.dp, stroke = 1.8.dp) }
+                    }
                 }
             }
         }
+    }
+}
+
+/** slide 让 ButtonCore 只管按压外观和独立的读屏点击。指针只由这里提交，不从回调猜来源。 */
+@Composable
+private fun SearchAction(
+    label: String,
+    enabled: Boolean,
+    height: Dp,
+    container: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val slide = remember { ButtonSlideHandle() }
+    val click by rememberUpdatedState(onClick)
+    val feedback by rememberUpdatedState(MochiTheme.feedback)
+    val colors = MochiButtonDefaults.colors(MochiButtonStyle.Glass).copy(
+        container = container,
+        pressedContainer = container,
+        content = MochiTheme.colorScheme.onSurface,
+    )
+    val spec = bodyGlassSpec(MochiButtonStyle.Glass, colors, enabled)
+    CompositionLocalProvider(LocalBarControlGlass provides (bodyGlass(spec) ?: LocalBarControlGlass.current)) {
+        ButtonCore(
+            onClick = onClick,
+            enabled = enabled,
+            colors = colors,
+            cornerRadius = null,
+            behavior = MochiButtonDefaults.behavior(),
+            glassSpec = spec,
+            slide = slide,
+            modifier = modifier.size(height).semantics { contentDescription = label }.mochiPointerInput(enabled) {
+                if (!enabled) return@mochiPointerInput
+                val minPx = MinTouchTarget.roundToPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    if (currentEvent.changes.size != 1) return@awaitEachGesture
+                    val dx = ((minPx - size.width + 1) / 2).coerceAtLeast(0)
+                    val dy = ((minPx - size.height + 1) / 2).coerceAtLeast(0)
+                    fun inside(p: Offset) = p.x >= -dx && p.x < size.width + dx && p.y >= -dy && p.y < size.height + dy
+                    if (!inside(down.position)) return@awaitEachGesture
+                    down.consume()
+                    slide.finger = down.position
+                    slide.held = true
+                    try {
+                        // 等到 Final 才能看到父级在 Main 消费的移动或抬起。合成取消也会带 consumed。
+                        awaitPointerEvent(PointerEventPass.Final)
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Final)
+                            val change = event.changes.singleOrNull() ?: break
+                            if (change.id != down.id || change.isConsumed || !inside(change.position)) break
+                            if (!change.pressed) {
+                                if (event.type == PointerEventType.Release && change.changedToUp()) {
+                                    change.consume()
+                                    feedback.tap()
+                                    click()
+                                }
+                                break
+                            }
+                            slide.finger = change.position
+                        }
+                    } finally {
+                        slide.held = false
+                    }
+                }
+            },
+            content = content,
+        )
     }
 }
 

@@ -8,6 +8,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -31,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +46,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -65,6 +71,25 @@ import ui.feice.mochi.theme.MochiGraphics
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.utils.lerp
 import ui.feice.mochi.utils.smoothstep
+
+/** 仅向浮层自己的搜索栏传递按下归属，不影响结果列表或独立搜索栏。 */
+@Suppress("ktlint:compose:compositionlocal-allowlist")
+internal val LocalSearchActionDown = staticCompositionLocalOf<((PointerId) -> Unit)?> { null }
+
+private class SearchPullOrigin {
+    private var firstPointer: PointerId? = null
+    var fromAction = false
+        private set
+
+    fun begin(id: PointerId) {
+        firstPointer = id
+        fromAction = false
+    }
+
+    fun claim(id: PointerId) {
+        if (id == firstPointer) fromAction = true
+    }
+}
 
 /**
  * 搜索浮层：展开时背景模糊，支持在空白处或列表顶部下拉收起。
@@ -110,6 +135,7 @@ public fun MochiSearchOverlay(
 
     val openProgress = remember { Animatable(if (expanded) 1f else 0f) }
     val pullY = remember { Animatable(0f) }
+    val pullOrigin = remember { SearchPullOrigin() }
     var rawPullPx by remember { mutableFloatStateOf(0f) }
     var armed by remember { mutableStateOf(false) }
 
@@ -232,18 +258,27 @@ public fun MochiSearchOverlay(
             .nestedScroll(nestedPullConnection)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
+                // 只在整次手势的第一个 DOWN 重置。子按钮在 Main 认领后，即使越界或换指也不能转成下拉。
+                awaitEachGesture {
+                    pullOrigin.begin(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).id)
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->
-                        if (dragAmount > 0f || rawPullPx > 0f) {
+                        if (!pullOrigin.fromAction && (dragAmount > 0f || rawPullPx > 0f)) {
                             change.consume()
                             updatePull(dragAmount)
                         }
                     },
-                    onDragEnd = { settlePull(0f) },
+                    onDragEnd = { if (!pullOrigin.fromAction) settlePull(0f) },
                     onDragCancel = {
-                        rawPullPx = 0f
-                        armed = false
-                        scope.launch { pullY.animateTo(0f, controlPxSpec) }
+                        if (!pullOrigin.fromAction) {
+                            rawPullPx = 0f
+                            armed = false
+                            scope.launch { pullY.animateTo(0f, controlPxSpec) }
+                        }
                     },
                 )
             },
@@ -332,14 +367,16 @@ public fun MochiSearchOverlay(
                             .clip(MochiCapsule)
                             .background(colors.barContainerColor, MochiCapsule),
                     ) {
-                        MochiSearchBar(
-                            query = query,
-                            onQueryChange = onQueryChange,
-                            placeholder = placeholder,
-                            onSearch = onSearch,
-                            onCancel = { currentOnExpandedChange(false) },
-                            height = 44.dp,
-                        )
+                        CompositionLocalProvider(LocalSearchActionDown provides remember(pullOrigin) { pullOrigin::claim }) {
+                            MochiSearchBar(
+                                query = query,
+                                onQueryChange = onQueryChange,
+                                placeholder = placeholder,
+                                onSearch = onSearch,
+                                onCancel = { currentOnExpandedChange(false) },
+                                height = 44.dp,
+                            )
+                        }
                     }
                     MochiButton(
                         onClick = {

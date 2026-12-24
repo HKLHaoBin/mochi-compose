@@ -372,6 +372,7 @@ private fun SearchAction(
 ) {
     val slide = remember { ButtonSlideHandle() }
     val click by rememberUpdatedState(onClick)
+    val claimDown by rememberUpdatedState(LocalSearchActionDown.current)
     val feedback by rememberUpdatedState(MochiTheme.feedback)
     val colors = MochiButtonDefaults.colors(MochiButtonStyle.Glass).copy(
         container = container,
@@ -399,6 +400,7 @@ private fun SearchAction(
                     fun inside(p: Offset) = p.x >= -dx && p.x < size.width + dx && p.y >= -dy && p.y < size.height + dy
                     if (!inside(down.position)) return@awaitEachGesture
                     down.consume()
+                    claimDown?.invoke(down.id)
                     slide.finger = down.position
                     slide.held = true
                     try {

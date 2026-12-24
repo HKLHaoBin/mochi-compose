@@ -6,6 +6,7 @@ package ui.feice.mochi.demo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -42,6 +44,7 @@ import ui.feice.mochi.R
 import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSearchOverlay
+import ui.feice.mochi.basic.MochiSearchOverlayDefaults
 import ui.feice.mochi.theme.MochiTheme
 
 class SearchBarCancellationRegression {
@@ -50,6 +53,8 @@ class SearchBarCancellationRegression {
     private val events = mutableListOf<String>()
     private lateinit var cancelLabel: String
     private lateinit var clearLabel: String
+    private var touchSlop = 0f
+    private var pullFraction = Float.NaN
     private val field get() = ui.onNode(hasSetTextAction())
     private val close get() = ui.onNodeWithContentDescription(cancelLabel)
 
@@ -76,6 +81,8 @@ class SearchBarCancellationRegression {
                     CompositionLocalProvider(LocalFocusManager provides counting) {
                         if (overlay) {
                             var expanded by remember { mutableStateOf(true) }
+                            val slop = LocalViewConfiguration.current.touchSlop
+                            SideEffect { touchSlop = slop }
                             MochiSearchOverlay(
                                 expanded = expanded,
                                 onExpandedChange = {
@@ -84,7 +91,8 @@ class SearchBarCancellationRegression {
                                 },
                                 query = query,
                                 onQueryChange = update,
-                            ) { }
+                                modifier = observer,
+                            ) { fraction -> SideEffect { pullFraction = fraction } }
                         } else {
                             Box(
                                 observer.pointerInput(consumeUp) {
@@ -265,6 +273,69 @@ class SearchBarCancellationRegression {
         mount(overlay = true)
         close.performTouchInput { click() }
         ui.runOnIdle { assertEquals(listOf("query:", "blur", "expanded:false"), events) }
+    }
+
+    private fun dragOverlay(fromCancel: Boolean) {
+        val moves = mutableListOf<Offset>()
+        val releases = mutableListOf<Offset>()
+        mount(
+            overlay = true,
+            observer = Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.single()
+                        when (event.type) {
+                            PointerEventType.Move -> moves.add(change.position)
+                            PointerEventType.Release -> releases.add(change.position)
+                        }
+                    }
+                }
+            },
+        )
+        val root = ui.onRoot()
+        val window = root.fetchSemanticsNode().boundsInRoot
+        val button = close.fetchSemanticsNode().boundsInRoot
+        val threshold = with(ui.density) { MochiSearchOverlayDefaults.PullDismissThreshold.toPx() }
+        val start = if (fromCancel) button.center else Offset(window.center.x, button.bottom + button.height)
+        val mid = start + Offset(0f, touchSlop + threshold * 0.5f)
+        val end = start + Offset(0f, touchSlop + threshold * 1.25f)
+        assertTrue(touchSlop > 0f && button.height > 0f && mid.y > button.bottom)
+        assertTrue(window.contains(start) && window.contains(end))
+        ui.runOnIdle { assertEquals(0f, pullFraction, 0f) }
+        root.performTouchInput {
+            down(start)
+            moveTo(mid)
+        }
+        // 记录松手前的进度，排除背景的单击关闭造成假阳性；先发完本次手势再断言。
+        val midPull = ui.runOnIdle { pullFraction }
+        root.performTouchInput {
+            moveTo(end)
+            up()
+        }
+        ui.runOnIdle {
+            assertEquals(2, moves.size)
+            assertTrue((moves.first() - mid).getDistance() < 0.5f)
+            assertTrue((moves.last() - end).getDistance() < 0.5f)
+            assertTrue((releases.single() - end).getDistance() < 0.5f)
+            assertEquals(if (fromCancel) 0f else 0.5f, midPull, 0.02f)
+        }
+    }
+
+    @Test
+    fun overlayCancelDragCannotDismissAndNextTapCancelsOnce() {
+        dragOverlay(fromCancel = true)
+        unchanged()
+        close.performTouchInput { click() }
+        ui.runOnIdle { assertEquals(listOf("query:", "blur", "expanded:false"), events) }
+        field.assertDoesNotExist()
+    }
+
+    @Test
+    fun overlayBlankDragStillDismissesWithoutClearingQuery() {
+        dragOverlay(fromCancel = false)
+        ui.runOnIdle { assertEquals(listOf("blur", "expanded:false"), events) }
+        field.assertDoesNotExist()
     }
 
     @Test

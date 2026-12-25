@@ -44,6 +44,7 @@ MochiSegmentedControl(
 |---|---|---|---|
 | `selectedIndex` | `Int` | Required | Currently selected segment index (coerced to `0..items.lastIndex`; renders nothing when `items` is empty) |
 | `onSelect` | `(Int) -> Unit` | Required | Callback invoked with the newly selected segment index |
+| `onSelectWithSource` | `((Int, MochiSegmentSelectionSource) -> Unit)?` | `null` | Optional sourced selection callback (`Touch`/`Semantics`); when provided it replaces `onSelect` for that selection instead of firing both |
 | `items` | `ImmutableList<String>` | Required | Single-line segment labels |
 | `modifier` | `Modifier` | `Modifier` | Modifier applied to the control |
 | `enabled` | `Boolean` | `true` | Controls the enabled state; lowers overall alpha to `0.4f` (`MochiDefaults.DisabledAlpha`) and disables pointer input when `false` |
@@ -84,6 +85,8 @@ Create an instance with `MochiSegmentedDefaults.colors(...)`:
 | `trackColor()` | `Color` | Pre-composites `MochiDefaults.fill()` over the grouped container (dark) or `surfaceContainer` (light) to produce a consistent opaque gray over cards, sheets, glass, or web content |
 | `colors(...)` | `MochiSegmentedColors` | Default segmented control colors derived from `MochiTheme.colorScheme` |
 | `behavior(...)` | `MochiSegmentedBehavior` | Creates dimension, elastic motion, and haptic settings |
+
+- **Selection source**: `MochiSegmentSelectionSource.Touch` marks a real finger release; `Semantics` marks the per-segment accessibility `onClick`. A caller that must distinguish a semantics activation during an unrelated touch hold (for example a cancel-gated tab-strip wrapper) supplies `onSelectWithSource` and receives exactly one of the two callbacks per selection; without it, `onSelect` keeps its original contract.
 
 ## Interaction and Geometry
 

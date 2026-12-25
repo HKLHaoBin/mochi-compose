@@ -88,6 +88,14 @@ public data class MochiSegmentedColors(
     val shadow: Color,
 )
 
+/** 分段选择回调的来源。触摸回调与无障碍语义点击必须能被调用方区分。 */
+public enum class MochiSegmentSelectionSource {
+    /** 手指在轨道/滑块上的真实抬手（或按住滑块拖过分段后的抬手） */
+    Touch,
+    /** 分段的无障碍 onClick 语义动作（键盘/读屏激活也走这条） */
+    Semantics,
+}
+
 /**
  * 分段选择器的手感。
  * @param height 胶囊高度
@@ -147,6 +155,9 @@ public object MochiSegmentedDefaults {
  * - 选中项文字加粗，经过时文字的粗细、颜色连续过渡
  *
  * 宽度：给了固定宽度（比如 fillMaxWidth）就等分；否则按最长的那段文字定每段宽度。
+ *
+ * 可选的 [onSelectWithSource] 会收到 [MochiSegmentSelectionSource.Touch] 或 [MochiSegmentSelectionSource.Semantics]；
+ * 提供它时只调用该回调，不再同时调用 [onSelect]，避免调用方重复处理同一次选择。未提供时保持原 [onSelect] 契约。
  */
 @Composable
 public fun MochiSegmentedControl(
@@ -157,6 +168,7 @@ public fun MochiSegmentedControl(
     enabled: Boolean = true,
     colors: MochiSegmentedColors = MochiSegmentedDefaults.colors(),
     behavior: MochiSegmentedBehavior = MochiSegmentedDefaults.behavior(),
+    onSelectWithSource: ((Int, MochiSegmentSelectionSource) -> Unit)? = null,
 ) {
     val n = items.size
     if (n == 0) return
@@ -169,6 +181,13 @@ public fun MochiSegmentedControl(
     val state = remember { TabBarState(clampedInitial.toFloat()) }
     val current by rememberUpdatedState(clampedInitial)
     val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnSelectWithSource by rememberUpdatedState(onSelectWithSource)
+    fun select(index: Int, source: MochiSegmentSelectionSource) {
+        // 有来源回调时只走来源回调，避免同一选择被下游处理两次；
+        // 没有时保持原 onSelect 契约。触摸与语义两条路径都必须经过这里。
+        val sourced = currentOnSelectWithSource
+        if (sourced != null) sourced(index, source) else currentOnSelect(index)
+    }
     state.reduceMotion = reduce
     val glowSpec = MochiGlowDefaults.spec()
     val currentGlowSpec by rememberUpdatedState(glowSpec)
@@ -328,7 +347,7 @@ public fun MochiSegmentedControl(
                             thumbGlow?.markReleased()
                             scope.launch { thumbGlow?.release() }
                             scope.launch { lift.animateTo(1f, MochiMotionTokens.PressRelease) }
-                            if (released && target != current) currentOnSelect(target)
+                            if (released && target != current) select(target, MochiSegmentSelectionSource.Touch)
                         }
                     }
                     if (!onThumb && released && !cancelledByScroll) {
@@ -337,7 +356,7 @@ public fun MochiSegmentedControl(
                         val target = indexAt(last.x).roundToInt().coerceIn(0, n - 1)
                         if (inside && target != current) {
                             currentFeedback.perform(MochiSoundCue.Selection)
-                            currentOnSelect(target)
+                            select(target, MochiSegmentSelectionSource.Touch)
                         }
                     }
                 }
@@ -362,7 +381,7 @@ public fun MochiSegmentedControl(
                                     if (i != current) {
                                         currentFeedback.perform(MochiSoundCue.Selection)
                                     }
-                                    currentOnSelect(i)
+                                    select(i, MochiSegmentSelectionSource.Semantics)
                                     true
                                 }
                             }

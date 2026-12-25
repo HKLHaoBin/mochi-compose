@@ -44,6 +44,7 @@ MochiSegmentedControl(
 |---|---|---|---|
 | `selectedIndex` | `Int` | 必填 | 当前选中段的下标（自动钳制在 `0..items.lastIndex` 范围内；`items` 为空时不渲染） |
 | `onSelect` | `(Int) -> Unit` | 必填 | 选中项变更回调 |
+| `onSelectWithSource` | `((Int, MochiSegmentSelectionSource) -> Unit)?` | `null` | 可选的来源选择回调（`Touch`/`Semantics`）；提供时该次选择只走该回调，不同时触发 `onSelect` |
 | `items` | `ImmutableList<String>` | 必填 | 各段单行文案列表 |
 | `modifier` | `Modifier` | `Modifier` | 修饰符 |
 | `enabled` | `Boolean` | `true` | 是否可用；为 `false` 时整体不透明度降至 `0.4f`（`MochiDefaults.DisabledAlpha`）并关闭手势输入 |
@@ -84,6 +85,8 @@ MochiSegmentedControl(
 | `trackColor()` | `Color` | 将系统填充色（`MochiDefaults.fill()`）预合成至分组底色（深色）或 `surfaceContainer`（浅色）之上，生成放在卡片、面板、玻璃或网页上方都不透底的统一灰色轨道 |
 | `colors(...)` | `MochiSegmentedColors` | 基于当前 `MochiTheme.colorScheme` 生成分段选择器配色 |
 | `behavior(...)` | `MochiSegmentedBehavior` | 创建尺寸、弹性形变与触感参数实例 |
+
+- **选择来源**：`MochiSegmentSelectionSource.Touch` 表示真实手指抬手，`Semantics` 表示每个分段的无障碍 `onClick`。需要在无关触摸按住期间区分语义激活的外层（例如带取消门控的分段包装）可提供 `onSelectWithSource`，每次选择只收到其中一个回调；不提供时 `onSelect` 保持原契约。
 
 ## 交互与几何细节
 

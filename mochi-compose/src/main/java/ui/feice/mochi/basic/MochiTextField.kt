@@ -102,6 +102,7 @@ import ui.feice.mochi.utils.lerp
  * - [onFocusChange]：聚焦变化回调，不用再自己在 modifier 上挂 onFocusChanged
  * - [error] 不为 null：底色带一点警示色、下面模糊淡入说明，并左右抖一下（iOS 密码输错）；[shakeTrigger] 变化时也抖
  * - [maxLength]：超出的字输不进去，下方右侧的字数像计数器一样滚动
+ * - [onTextTransition]：内部文本相对当前外部 [value] 的每次真实变化都会上报一次（见参数说明）
  * - [selectAllOnFocus]：获得焦点时选中全部文字，一输入就整段换掉（Safari 的地址栏、改名框）
  * - [leading] 默认按图标排（离左边 [MochiTextFieldDefaults.LeadingIconInset]）；放胶囊控件（国家码下拉）时
  *   [leadingInset] 传 [MochiTextFieldDefaults.LeadingControlInset]、控件高度用 [MochiTextFieldDefaults.TrailingButtonSize]，和胶囊同心
@@ -134,6 +135,7 @@ public fun MochiTextField(
     leadingInset: Dp = MochiTextFieldDefaults.LeadingIconInset,
     onRevealChange: ((Boolean) -> Unit)? = null,
     onFocusChange: ((Boolean) -> Unit)? = null,
+    onTextTransition: ((String) -> Unit)? = null,
 ) {
     val requester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -236,6 +238,12 @@ public fun MochiTextField(
                             if (t != value && (!composing || maxLength == null || t.length <= maxLength)) {
                                 onValueChange(t)
                             }
+                            // The t != value gate above can suppress a callback when the
+                            // edit reverses back to the external value in the same frame
+                            // (e.g. an IME composition commits over the limit and is then
+                            // truncated back). The internal text has still changed, so a
+                            // source-aware caller tracking transitions must be told.
+                            if (t != value) onTextTransition?.invoke(t)
                         },
                         enabled = enabled,
                         singleLine = singleLine,

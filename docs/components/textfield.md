@@ -65,6 +65,7 @@ MochiTextField(
 | `error` | `String?` | `null` | Error message; tints the container and triggers a horizontal shake when non-null |
 | `supportingText` | `String?` | `null` | Helper text shown below the field (`error` takes precedence when non-null) |
 | `maxLength` | `Int?` | `null` | Maximum character count; displays a rolling counter below the field |
+| `onTextTransition` | `((String) -> Unit)?` | `null` | Invoked once per internal text change that differs from the external `value`, including same-frame reversals the `onValueChange` gate suppresses |
 | `clearButton` | `Boolean` | `true` | Shows a clear button while focused and non-empty |
 | `keyboardOptions` | `KeyboardOptions` | `KeyboardOptions.Default` | Software keyboard options |
 | `keyboardActions` | `KeyboardActions` | `KeyboardActions.Default` | Software keyboard action callbacks |

@@ -145,7 +145,7 @@ public class MochiTitleHandoff(
 
     internal fun smallAlpha(p: Float): Float =
         if (smallTitleFadeFrom >= 1f) {
-            0f
+            if (p >= 1f) 1f else 0f
         } else {
             ((p - smallTitleFadeFrom) / (1f - smallTitleFadeFrom)).coerceIn(0f, 1f)
         }
@@ -864,7 +864,9 @@ private fun TitleHeader(
                             scaleY = sc
                             transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
                         } else {
-                            // 往下拉：以起始边为原点放大，最多 1.12 倍
+                            // 往下拉：以起始边为原点放大，最多 1.12 倍（translationY 必须清零：
+                            // 同一 graphicsLayer 可能先跑过策略分支，残留的位移不会自动复位）
+                            translationY = 0f
                             val pull = overscroll.offset.y.coerceAtLeast(0f)
                             val s = 1f + (pull / 160.dp.toPx()).coerceAtMost(1f) * 0.12f
                             scaleX = s

@@ -49,6 +49,13 @@ class TitleHandoffTest {
     }
 
     @Test
+    fun smallTitleAtFadeFromOneShowsOnlyWhenFullyCollapsed() {
+        val edge = MochiTitleHandoff(smallTitleFadeFrom = 1f)
+        assertEquals(0f, edge.smallAlpha(0.99f), EPS)
+        assertEquals(1f, edge.smallAlpha(1f), EPS)
+    }
+
+    @Test
     fun edgeStrengthScalesWithProgress() {
         assertEquals(0f, handoff.edgeStrength(0f), EPS)
         assertEquals(0.575f, handoff.edgeStrength(0.5f), EPS)

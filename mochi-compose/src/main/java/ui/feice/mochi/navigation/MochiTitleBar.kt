@@ -82,6 +82,7 @@ public object MochiTitleBarDefaults {
  * @param actions 右侧库顶栏按钮；与侧推对应页面共用稳定 navId 和图标 contentKey
  * @param backdrop 栏下面内容的录制（`rememberMochiBarBackdrop()`，内容加 `mochiBackdropSource`）：给了，主题的栏按钮是玻璃时
  *   按钮取样它画成玻璃；null 沿用外面提供的（没有就是纯色）
+ * @param smallTitleRise 小标题淡入时的下移量（默认 6dp）；交接策略下由脚手架按原稿传入，外部自带滚动容器时可自定
  */
 @Composable
 public fun MochiTitleBar(
@@ -95,10 +96,11 @@ public fun MochiTitleBar(
     titleProgress: () -> Float = { 1f },
     backgroundProgress: () -> Float = titleProgress,
     backdrop: MochiBackdrop? = null,
+    smallTitleRise: Dp = 6.dp,
 ) {
     if (backdrop != null) {
         CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
-            MochiTitleBar(title, modifier, subtitle, navigationIcon, actions, background, barHeight, titleProgress, backgroundProgress)
+            MochiTitleBar(title, modifier, subtitle, navigationIcon, actions, background, barHeight, titleProgress, backgroundProgress, smallTitleRise = smallTitleRise)
         }
         return
     }
@@ -185,10 +187,10 @@ public fun MochiTitleBar(
                 LocalGlassSources provides providedGlassSources,
                 LocalMochiGlassShadow provides backgroundProgress,
             ) {
-                TitleBarRow(title, subtitle, navigationIcon, actions, barHeight, titleProgress, textColor, subColor)
+                TitleBarRow(title, subtitle, navigationIcon, actions, barHeight, titleProgress, textColor, subColor, smallTitleRise)
             }
         } else {
-            TitleBarRow(title, subtitle, null, null, barHeight, titleProgress, textColor, subColor)
+            TitleBarRow(title, subtitle, null, null, barHeight, titleProgress, textColor, subColor, smallTitleRise)
         }
     }
 }
@@ -203,6 +205,7 @@ private fun TitleBarRow(
     titleProgress: () -> Float,
     textColor: Color,
     subColor: Color,
+    smallTitleRise: Dp,
 ) {
     Layout(
         modifier = Modifier
@@ -217,7 +220,7 @@ private fun TitleBarRow(
                 Row(verticalAlignment = Alignment.CenterVertically) { navigationIcon() }
             }
             Column(
-                Modifier.mochiBlurReveal(titleProgress, rise = 6.dp),
+                Modifier.mochiBlurReveal(titleProgress, rise = smallTitleRise),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // 悬浮顶栏控件模式只保留导航和操作按钮，标题位置留空（仍占一个 measurable，保持布局索引不变）

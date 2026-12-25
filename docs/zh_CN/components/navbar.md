@@ -78,6 +78,7 @@ fun SettingsScreen() {
 | `barHeight` | `Dp` | `MochiTitleBarDefaults.Height`（`50.dp`） | 不含状态栏安全区的顶栏高度 |
 | `contentSpacing` | `Dp` | `MochiListDefaults.SectionSpacing`（`28.dp`） | 正文相邻子项之间的纵向间距 |
 | `onRefresh` | `(suspend () -> Unit)?` | `null` | 可选挂起刷新回调；为 `null` 时不启用下拉刷新 |
+| `handoff` | `MochiTitleHandoff?` | `null` | 可选标题交接策略：滚距线性驱动的大标题→顶栏小标题交接（见下）；`null` 保持默认按高度 smoothstep、吸附与栏底耦合行为 |
 | `content` | `@Composable ColumnScope.() -> Unit` | 必填 | 正文内容（左右各留 `16.dp` 边距；紧凑骨架在顶栏下额外留 `12.dp` 顶部间距） |
 
 顶栏操作统一使用 `MochiBackButton`、`MochiBarButton`、`MochiBarIconButton`、`MochiBarIconDropdown` 或 `MochiBarGroup`（高 `44.dp`，距屏幕左右边 `16.dp`，与下方分组卡片外边缘对齐），见 [按钮 → 顶栏按钮](button.md#顶栏按钮)。侧推页面的 `actions` 默认应登记稳定的 `navId` 与图标 `contentKey`，见 [导航 → 共享顶栏](../guide/navigation.md#共享顶栏)。演示页面见 [NavBarPage.kt](../../../example/src/main/java/ui/feice/mochi/demo/pages/NavBarPage.kt)、[PushPage.kt](../../../example/src/main/java/ui/feice/mochi/demo/pages/PushPage.kt) 与 [SharedBarPage.kt](../../../example/src/main/java/ui/feice/mochi/demo/pages/SharedBarPage.kt)。
@@ -86,6 +87,7 @@ fun SettingsScreen() {
 
 - **字阶与光学左对齐**：正文大标题采用 `MochiTheme.textStyles.largeTitle`（`34.sp` Bold，行高 `41.sp`），单行过长时先缩小字号至 `70%` 再省略；顶栏折叠标题采用 `MochiTheme.textStyles.navTitle`（`17.sp` SemiBold，行高 `22.sp`）。大标题默认挂载 `Modifier.mochiOpticalLeading(style)`，在 `graphicsLayer` 中向左平移 `0.04em` 以抵消大号粗体字形自带的左侧字怀留白，使文字视觉左边缘与下方卡片、搜索栏严格对齐，且不改变布局测量宽度。
 - **滚动模糊交接与越界放大**：大标题随正文向上滚入顶栏下方时，在 `0.3..1.0` 标题高度区间内模糊（最高 `4.dp`，结果缓存复用）并淡出；顶栏居中标题在 `0.5..1.0` 区间内通过 `Modifier.mochiBlurReveal` 去模糊淡入并自下方 `6.dp` 处上升到位，中途停住时保持当前交接进度。在页面顶部向下拉动越界时，大标题以左下角为原点平滑放大，最高放大至 `1.12` 倍（对应 `160.dp` 下拉距离）。
+- **线性交接策略（`handoff`）**：传入 `MochiTitleHandoff(distance = 36.dp, smallTitleFadeFrom = 0.52f, barBackground = ..., snapEnabled = false)` 后，交接改由唯一线性进度 `p = clamp(滚距 / distance)` 驱动：大标题透明度 `clamp(1 − 1.25p)`、上移 `6.dp` 并以左中为原点缩至 `1 − 0.14p`；小标题透明度 `clamp((p − 0.52) / 0.48)`、上移 `5.dp`；栏底渐隐强度 `clamp(1.15p)`。反滚按同一滚距原样回退；`snapEnabled = false` 时保留松手位置（不修正惯性落点、不做停滚吸附）。`barBackground` 把栏底色（含无模糊实色兜底着色）与页面底色解耦。减动时保留透明度交接，关掉附加位移/缩放与吸附，滚距本身不改写。`null`（默认）保持原行为不变。
 - **标题区惯性吸附**：当松手后的惯性落点或拖动停顿位于整个标题区（含大标题与 `searchBar`）中间时，骨架以顶栏小标题淡入中点为分界自动调整惯性减速率或启动 `MochiMotionTokens.Settle` 弹簧，平滑停在完全展开或完全收起位置。
 - **共享标题飞行**：在页面外层提供 `LocalMochiNavTitleSharedKey` 时，顶栏标题自动登记为 `ContentScale.Fit` 的 `mochiNavSharedElement`，可与来源卡片上的标题文本完成一镜到底飞行。
 

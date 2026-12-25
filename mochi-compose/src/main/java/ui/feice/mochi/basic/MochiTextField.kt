@@ -102,7 +102,7 @@ import ui.feice.mochi.utils.lerp
  * - [onFocusChange]：聚焦变化回调，不用再自己在 modifier 上挂 onFocusChanged
  * - [error] 不为 null：底色带一点警示色、下面模糊淡入说明，并左右抖一下（iOS 密码输错）；[shakeTrigger] 变化时也抖
  * - [maxLength]：超出的字输不进去，下方右侧的字数像计数器一样滚动
- * - [onTextTransition]：内部文本相对当前外部 [value] 的每次真实变化都会上报一次（见参数说明）
+ * - [onTextTransition]：内部文本相对上一次内部文本的每次真实变化、且被 [onValueChange] 门吞掉时上报一次（见参数说明）
  * - [selectAllOnFocus]：获得焦点时选中全部文字，一输入就整段换掉（Safari 的地址栏、改名框）
  * - [leading] 默认按图标排（离左边 [MochiTextFieldDefaults.LeadingIconInset]）；放胶囊控件（国家码下拉）时
  *   [leadingInset] 传 [MochiTextFieldDefaults.LeadingControlInset]、控件高度用 [MochiTextFieldDefaults.TrailingButtonSize]，和胶囊同心
@@ -234,16 +234,19 @@ public fun MochiTextField(
                             val composing = v.composition != null
                             // 中文拼音等组合态未上屏前不截断，待上屏确认后再按 maxLength 截断
                             val t = if (maxLength != null && !composing) v.text.take(maxLength) else v.text
+                            val prevInternalText = fieldState.text
                             fieldState = if (t == v.text) v else TextFieldValue(t, v.selection.clampTo(t.length))
-                            if (t != value && (!composing || maxLength == null || t.length <= maxLength)) {
+                            val reported = t != value && (!composing || maxLength == null || t.length <= maxLength)
+                            if (reported) {
                                 onValueChange(t)
+                            } else if (t != prevInternalText) {
+                                // The gate above suppressed this edit (composition in flight,
+                                // over the limit, or a same-frame reversal back to the external
+                                // value), yet the internal text genuinely changed. A caller that
+                                // tracks transitions must be told exactly once here; edits that
+                                // pass the gate are reported through onValueChange only.
+                                onTextTransition?.invoke(t)
                             }
-                            // The t != value gate above can suppress a callback when the
-                            // edit reverses back to the external value in the same frame
-                            // (e.g. an IME composition commits over the limit and is then
-                            // truncated back). The internal text has still changed, so a
-                            // source-aware caller tracking transitions must be told.
-                            if (t != value) onTextTransition?.invoke(t)
                         },
                         enabled = enabled,
                         singleLine = singleLine,

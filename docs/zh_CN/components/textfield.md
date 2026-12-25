@@ -65,7 +65,7 @@ MochiTextField(
 | `error` | `String?` | `null` | 错误提示文本；非 `null` 时显示错误态并触发抖动 |
 | `supportingText` | `String?` | `null` | 下方辅助说明文本（`error` 非空时优先显示 `error`） |
 | `maxLength` | `Int?` | `null` | 最大字符数限制，设置后在右下角显示滚动字数统计 |
-| `onTextTransition` | `((String) -> Unit)?` | `null` | 内部文本相对外部 `value` 每次真实变化调用一次（含同帧回退被 `onValueChange` 门吞掉的情形） |
+| `onTextTransition` | `((String) -> Unit)?` | `null` | 内部文本变化但被 `onValueChange` 门吞掉时调用一次（组合态进行中、超限截断、或同帧回退到外部值）；通过门禁的编辑只走 `onValueChange` |
 | `clearButton` | `Boolean` | `true` | 聚焦且有内容时是否显示清除按钮 |
 | `keyboardOptions` | `KeyboardOptions` | `KeyboardOptions.Default` | 软键盘配置 |
 | `keyboardActions` | `KeyboardActions` | `KeyboardActions.Default` | 软键盘动作回调 |

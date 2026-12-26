@@ -20,23 +20,34 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -411,5 +422,172 @@ class SearchBarCancellationRegression {
         field.assertIsNotFocused()
         close.assertDoesNotExist()
         ui.runOnIdle { assertEquals(listOf("expanded:true", "expanded:false"), events) }
+    }
+
+    private val taggedEditor get() = ui.onNode(hasTestTag("query") and hasContentDescription("Find mail"), useUnmergedTree = true)
+    private val clear get() = ui.onNodeWithContentDescription("Erase mail query")
+    private val editorModifier = Modifier.testTag("query").semantics { contentDescription = "Find mail" }
+
+    private fun assertDisabledEditor(expected: String) {
+        taggedEditor.assertIsNotEnabled().performTouchInput { click() }
+        clear.assertIsNotEnabled().performTouchInput { click() }
+        assertFalse(SemanticsActions.OnClick in clear.fetchSemanticsNode().config)
+        val config = taggedEditor.fetchSemanticsNode().config
+        ui.runOnIdle {
+            if (SemanticsActions.RequestFocus in config) config[SemanticsActions.RequestFocus].action?.invoke()
+            if (SemanticsActions.SetText in config) config[SemanticsActions.SetText].action?.invoke(AnnotatedString("blocked"))
+            if (SemanticsActions.OnImeAction in config) config[SemanticsActions.OnImeAction].action?.invoke()
+        }
+        val after = taggedEditor.assertTextEquals(expected).fetchSemanticsNode().config
+        assertFalse(SemanticsProperties.Focused in after && after[SemanticsProperties.Focused])
+        ui.runOnIdle { assertTrue(events.toString(), events.isEmpty()) }
+    }
+
+    @Test
+    fun legacyDisabledSessionRejectsHeldEditorAndRetiredActionsEvenAfterReenable() {
+        var enabled by mutableStateOf(true)
+        var query by mutableStateOf("mail")
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                MochiTheme {
+                    MochiSearchBar(
+                        query = query,
+                        onQueryChange = {
+                            events += "change:$it"
+                            query = it
+                        },
+                        modifier = Modifier.testTag("bar"),
+                        onCancel = { events += "cancel" },
+                        onSearch = { events += "search:$it" },
+                        cancelText = "Close mail",
+                        enabled = enabled,
+                        editorModifier = editorModifier,
+                        clearText = "Erase mail query",
+                    )
+                }
+            }
+        }
+        taggedEditor.performSemanticsAction(SemanticsActions.RequestFocus)
+        val node = taggedEditor.assertIsFocused().fetchSemanticsNode()
+        assertEquals(field.fetchSemanticsNode().id, node.id)
+        assertTrue(ui.onNodeWithTag("bar").fetchSemanticsNode().id != node.id)
+        val replace = checkNotNull(node.config[SemanticsActions.SetText].action)
+        val search = checkNotNull(node.config[SemanticsActions.OnImeAction].action)
+        val erase = checkNotNull(clear.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val closeConfig = ui.onNodeWithContentDescription("Close mail").fetchSemanticsNode().config
+        val cancel = checkNotNull(closeConfig[SemanticsActions.OnClick].action)
+        fun replay() {
+            ui.runOnIdle {
+                replace(AnnotatedString("old"))
+                search()
+                erase()
+                cancel()
+            }
+        }
+        taggedEditor.performTouchInput { down(center) }
+        ui.runOnIdle { enabled = false }
+        taggedEditor.assertIsNotEnabled()
+        ui.onRoot().performTouchInput { up() }
+        replay()
+        assertDisabledEditor("mail")
+        ui.runOnIdle { query = "host" }
+        assertDisabledEditor("host")
+        ui.runOnIdle { enabled = true }
+        clear.performTouchInput { down(center) }
+        ui.runOnIdle { enabled = false }
+        clear.assertIsNotEnabled()
+        ui.runOnIdle { enabled = true }
+        taggedEditor.assertIsNotFocused()
+        ui.onRoot().performTouchInput { up() }
+        ui.runOnIdle { assertTrue(events.toString(), events.isEmpty()) }
+        taggedEditor.assertIsNotFocused().performSemanticsAction(SemanticsActions.RequestFocus)
+        replay()
+        taggedEditor.assertIsFocused().assertTextEquals("host")
+        taggedEditor.performTextReplacement("fresh")
+        taggedEditor.performImeAction()
+        clear.performSemanticsAction(SemanticsActions.OnClick)
+        taggedEditor.assertIsFocused().assertTextEquals("")
+        ui.runOnIdle { assertEquals(listOf("change:fresh", "search:fresh", "change:"), events) }
+    }
+
+    @Test
+    fun controlledDisabledOpenAndHeldCloseCannotClearOrRefocus() {
+        var enabled by mutableStateOf(false)
+        var expanded by mutableStateOf(false)
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                MochiTheme {
+                    MochiSearchBar(
+                        query = "mail",
+                        onQueryChange = { events += "query:$it" },
+                        expanded = expanded,
+                        onExpandedChange = {
+                            events += "expanded:$it"
+                            expanded = it
+                        },
+                        enabled = enabled,
+                        onSearch = { events += "search:$it" },
+                        editorModifier = editorModifier,
+                        openText = "Find in inbox",
+                        clearText = "Erase mail query",
+                        cancelText = "Close mail",
+                    )
+                }
+            }
+        }
+        val open = ui.onNodeWithContentDescription("Find in inbox")
+        open.assertIsNotEnabled().performTouchInput { click() }
+        open.performSemanticsAction(SemanticsActions.OnClick) { assertFalse(it()) }
+        taggedEditor.assertDoesNotExist()
+        ui.runOnIdle { expanded = true }
+        assertDisabledEditor("mail")
+        val dismiss = ui.onNodeWithContentDescription("Close mail")
+        dismiss.assertIsNotEnabled().performTouchInput { click() }
+        dismiss.performSemanticsAction(SemanticsActions.OnClick) { assertFalse(it()) }
+        ui.runOnIdle { enabled = true }
+        taggedEditor.assertIsNotFocused()
+        ui.runOnIdle { expanded = false }
+        open.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        taggedEditor.assertIsFocused()
+        dismiss.performTouchInput { down(center) }
+        ui.runOnIdle { enabled = false }
+        taggedEditor.assertIsNotEnabled()
+        ui.runOnIdle { enabled = true }
+        taggedEditor.assertIsNotFocused()
+        ui.onRoot().performTouchInput { up() }
+        taggedEditor.assertIsNotFocused().assertTextEquals("mail")
+        ui.runOnIdle { assertEquals(listOf("expanded:true"), events) }
+        dismiss.performTouchInput { click() }
+        taggedEditor.assertDoesNotExist()
+        ui.runOnIdle { assertEquals(listOf("expanded:true", "query:", "expanded:false"), events) }
+    }
+
+    @Test
+    fun overlayDisabledEditorStillAllowsSeparateDismissWithoutClearing() {
+        var expanded by mutableStateOf(true)
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                MochiTheme {
+                    MochiSearchOverlay(
+                        expanded = expanded,
+                        onExpandedChange = {
+                            events += "expanded:$it"
+                            expanded = it
+                        },
+                        query = "mail",
+                        onQueryChange = { events += "query:$it" },
+                        enabled = false,
+                        onSearch = { events += "search:$it" },
+                        editorModifier = editorModifier,
+                        clearText = "Erase mail query",
+                    ) { fraction -> SideEffect { pullFraction = fraction } }
+                }
+            }
+        }
+        assertDisabledEditor("mail")
+        ui.runOnIdle { assertEquals(0f, pullFraction, 0f) }
+        ui.onNodeWithText("收起").performTouchInput { click() }
+        taggedEditor.assertDoesNotExist()
+        ui.runOnIdle { assertEquals(listOf("expanded:false"), events) }
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -36,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
@@ -54,6 +56,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -69,6 +72,7 @@ import ui.feice.mochi.effect.glass.GlassSurface
 import ui.feice.mochi.effect.glass.engine.rememberGlassGlow
 import ui.feice.mochi.effect.glass.rememberGlassFill
 import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiIcon
 import ui.feice.mochi.theme.MochiTheme
 
@@ -85,6 +89,7 @@ public object MochiSearchBarDefaults {
  * - 清除按钮看起来 18dp，可点区域按整个输入框高度算
  *
  * 想要 iOS「往下拉才露出搜索栏」的效果，把它放进 MochiLargeTitleScaffold 的 searchBar。
+ * [editorModifier] 直接修饰输入节点；[clearText] 命名框内清除钮。[enabled] 为 false 时结束编辑，保留查询。
  */
 @Composable
 public fun MochiSearchBar(
@@ -98,14 +103,29 @@ public fun MochiSearchBar(
     onCancel: () -> Unit = {},
     /** 输入胶囊和取消钮的高度；和栏按钮（44dp）并排时传 [MochiButtonDefaults.BarItemSize]，上下边才对齐 */
     height: Dp = MochiSearchBarDefaults.Height,
-) {
-    SearchBarContent(query, onQueryChange, modifier, placeholder, cancelText, onSearch, onCancel, height)
-}
+    enabled: Boolean = true,
+    editorModifier: Modifier = Modifier,
+    clearText: String = stringResource(R.string.mochi_clear),
+): Unit = SearchBarContent(
+    query = query,
+    onQueryChange = onQueryChange,
+    modifier = modifier,
+    placeholder = placeholder,
+    cancelText = cancelText,
+    onSearch = onSearch,
+    onCancel = onCancel,
+    height = height,
+    enabled = enabled,
+    editorModifier = editorModifier,
+    clearText = clearText,
+)
 
 /**
  * 原位液态搜索。由调用方回写 [expanded]，展开时请求一次焦点；输入或过滤重排不重启展开。
  * [collapseToIcon] 为 true 时收至栏尾的放大镜；为 false 时保留整条输入框，聚焦即请求展开。
  * 显式关闭先清空、清焦，再以 `onExpandedChange(false)` 通知一次；外部收起不修改 [query]。
+ * [editorModifier] 直接修饰输入节点。[openText]、[clearText] 分别命名打开和框内清除按钮。
+ * [enabled] 为 false 时不可编辑或打开；禁用不修改受控状态，重新启用不自动抢焦点。
  * 请提供有界宽度。默认高 48dp，与顶栏按钮并排时可传 [MochiButtonDefaults.BarItemSize]。
  */
 @Composable
@@ -120,6 +140,10 @@ public fun MochiSearchBar(
     cancelText: String = stringResource(R.string.mochi_cancel),
     onSearch: (String) -> Unit = {},
     height: Dp = MochiButtonDefaults.Height,
+    enabled: Boolean = true,
+    editorModifier: Modifier = Modifier,
+    openText: String = stringResource(R.string.mochi_search),
+    clearText: String = stringResource(R.string.mochi_clear),
 ): Unit = SearchBarContent(
     query = query,
     onQueryChange = onQueryChange,
@@ -129,6 +153,10 @@ public fun MochiSearchBar(
     onSearch = onSearch,
     onCancel = { onExpandedChange(false) },
     height = height,
+    enabled = enabled,
+    editorModifier = editorModifier,
+    openText = openText,
+    clearText = clearText,
     expanded = expanded,
     onExpand = { onExpandedChange(true) },
     collapseToIcon = collapseToIcon,
@@ -144,6 +172,10 @@ private fun SearchBarContent(
     onSearch: (String) -> Unit,
     onCancel: () -> Unit,
     height: Dp,
+    enabled: Boolean,
+    editorModifier: Modifier,
+    clearText: String,
+    openText: String = "",
     expanded: Boolean? = null,
     onExpand: () -> Unit = {},
     collapseToIcon: Boolean = false,
@@ -151,20 +183,32 @@ private fun SearchBarContent(
     val cs = MochiTheme.colorScheme
     val ts = MochiTheme.textStyles
     val feedback = MochiTheme.feedback
-    var focused by remember { mutableStateOf(false) }
-    var editSession by remember { mutableStateOf(Any()) }
+    var focused by remember(enabled) { mutableStateOf(false) }
+    // 禁用、移除编辑器或明确取消均结束本次会话。重新启用不能复活旧 IME、语义动作或尚未抬起的手指。
+    var editSession by remember(enabled, collapseToIcon && expanded == false) { mutableStateOf(Any()) }
     val session = editSession
+    val activeSession by rememberUpdatedState(if (enabled) session else null)
+    DisposableEffect(session) {
+        onDispose { if (editSession === session) editSession = Any() }
+    }
+    fun canEdit() = session === activeSession && session === editSession
     val focus = LocalFocusManager.current
-    val requester = remember { FocusRequester() }
+    val requester = remember(session) { FocusRequester() }
     val liquid = expanded != null
     val currentExpanded by rememberUpdatedState(expanded)
+    val currentChange by rememberUpdatedState(onQueryChange)
+    val currentExpand by rememberUpdatedState(onExpand)
+    val currentCancel by rememberUpdatedState(onCancel)
+    val open: () -> Unit = {
+        if (canEdit() && currentExpanded == false) currentExpand()
+    }
     val cancel: () -> Unit = {
-        if ((currentExpanded ?: focused) && session === editSession) {
+        if (canEdit() && (currentExpanded ?: focused)) {
             editSession = Any()
-            onQueryChange("")
+            currentChange("")
             if (focused) focus.clearFocus()
             focused = false
-            onCancel()
+            currentCancel()
         }
     }
     val legacyFocus = !liquid && focused
@@ -175,7 +219,7 @@ private fun SearchBarContent(
         if (legacyFocus) MochiMotionTokens.Fade else MochiMotionTokens.FadeOut,
         label = "cancelAlpha",
     )
-    val showCancel by remember(liquid) {
+    val showCancel by remember(liquid, enabled) {
         derivedStateOf { !liquid && (focused || pState.value > 0.001f || cancelAlphaState.value > 0.001f) }
     }
     val fieldColor = cs.onSurface.copy(alpha = 0.08f)
@@ -184,20 +228,24 @@ private fun SearchBarContent(
     val currentOnSearch by rememberUpdatedState(onSearch)
     val inputStyle = remember(ts.bodyLarge, cs.onSurface) { ts.bodyLarge.copy(color = cs.onSurface) }
     val cursorBrush = remember(cs.primary) { SolidColor(cs.primary) }
-    val keyboardActions = remember { KeyboardActions(onSearch = { currentOnSearch(currentQuery) }) }
+    val keyboardActions = remember(session) {
+        KeyboardActions(onSearch = { if (canEdit()) currentOnSearch(currentQuery) })
+    }
 
     // 放在提供了背景来源的栏里（标题脚手架的顶栏）且主题有 controlGlass 时，输入框画成玻璃；正文里的仍是纯色底
     val glass = rememberGlassFill(GlassRole.Control)
-    val fieldInteraction = remember { MutableInteractionSource() }
-    val glassGlow = if (glass != null && !liquid) rememberGlassGlow(fieldInteraction) else null
+    val fieldInteraction = remember(session) { MutableInteractionSource() }
+    val glassGlow = if (glass != null && !liquid && enabled) key(session) { rememberGlassGlow(fieldInteraction) } else null
     val row: @Composable RowScope.() -> Unit = {
         Box(Modifier.weight(1f).height(height)) {
             if (!liquid && glass != null) GlassSurface(glass, null, glassGlow, Modifier.matchParentSize())
             Row(
                 Modifier
                     .matchParentSize()
+                    .then(if (enabled) Modifier else Modifier.alpha(MochiDefaults.DisabledAlpha))
                     .then(if (!liquid && glass == null) Modifier.background(fieldColor, MochiCapsule) else Modifier)
                     .mochiPointerInput(fieldInteraction, session) {
+                        if (!enabled) return@mochiPointerInput
                         detectTapGestures(
                             onPress = { offset ->
                                 val press = PressInteraction.Press(offset)
@@ -207,7 +255,7 @@ private fun SearchBarContent(
                                 } finally {
                                     fieldInteraction.emit(PressInteraction.Release(press))
                                 }
-                                if (released && session === editSession) requester.requestFocus()
+                                if (released && canEdit()) requester.requestFocus()
                             },
                         )
                     }
@@ -220,54 +268,58 @@ private fun SearchBarContent(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     // 占位文字淡入淡出，不瞬切（和 MochiTextField 同一个）
                     FieldPlaceholder(placeholder, query.isEmpty(), ts.bodyLarge, hint)
-                    // 只有明确取消才结束编辑会话：撤销编辑区仍按住的手势，避免松手重新聚焦。
+                    // 仅会话切换时卸载输入节点，连同其内部焦点、手势和输入连接一起失效。
                     key(session) {
                         BasicTextField(
                             value = query,
-                            onValueChange = onQueryChange,
+                            onValueChange = { if (canEdit()) currentChange(it) },
+                            enabled = enabled,
                             singleLine = true,
                             textStyle = inputStyle,
                             cursorBrush = cursorBrush,
                             keyboardOptions = SearchBarKeyboardOptions,
                             keyboardActions = keyboardActions,
-                            modifier = Modifier
+                            modifier = editorModifier
                                 .fillMaxWidth()
                                 .focusRequester(requester)
                                 .onFocusChanged {
+                                    if (!canEdit()) return@onFocusChanged
                                     val gained = it.isFocused && !focused
                                     focused = it.isFocused
-                                    if (gained && expanded == false && !collapseToIcon) onExpand()
+                                    if (gained && !collapseToIcon) open()
                                 },
                         )
                     }
                     // 编辑器实际进入组合后再请求；外层可能由懒列表延后测量。
                     if (expanded == true) {
-                        LaunchedEffect(Unit) { if (!focused) requester.requestFocus() }
+                        // 焦点属于展开这一刻，不跟随 enabled 重启。
+                        LaunchedEffect(Unit) { if (canEdit() && !focused) requester.requestFocus() }
                     }
                 }
                 // 清除按钮占位一直保留，只在原地缩放淡入淡出（固定位置的小按钮不随占位增长滑进来）
-                val clearLabel = stringResource(R.string.mochi_clear)
                 val clearState = animateFloatAsState(
                     if (query.isNotEmpty()) 1f else 0f,
                     if (query.isNotEmpty()) MochiMotionTokens.Pop else MochiMotionTokens.Settle,
                     label = "clear",
                 )
                 val showClear = query.isNotEmpty() || clearState.value > 0.001f
+                val clearAction = when {
+                    query.isEmpty() -> Modifier
+                    !enabled -> Modifier.semantics {
+                        contentDescription = clearText
+                        disabled()
+                    }
+                    else -> Modifier
+                        .clickable(remember { MutableInteractionSource() }, indication = null) {
+                            if (canEdit() && currentQuery.isNotEmpty()) {
+                                feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Light)
+                                currentChange("")
+                            }
+                        }
+                        .semantics { contentDescription = clearText }
+                }
                 Box(
-                    Modifier
-                        .size(width = 32.dp, height = height)
-                        .then(
-                            if (query.isNotEmpty()) {
-                                Modifier
-                                    .clickable(remember { MutableInteractionSource() }, indication = null) {
-                                        feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Light)
-                                        onQueryChange("")
-                                    }
-                                    .semantics { contentDescription = clearLabel }
-                            } else {
-                                Modifier
-                            },
-                        ),
+                    Modifier.size(width = 32.dp, height = height).then(clearAction),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     if (showClear) {
@@ -312,7 +364,7 @@ private fun SearchBarContent(
                     key(session) {
                         SearchAction(
                             label = cancelText,
-                            enabled = focused,
+                            enabled = enabled && focused,
                             height = height,
                             container = fieldColor,
                             modifier = Modifier.padding(start = 8.dp),
@@ -337,11 +389,11 @@ private fun SearchBarContent(
                 key(opening, session) {
                     CompositionLocalProvider(LocalBarControlGlass provides null) {
                         SearchAction(
-                            label = if (opening) stringResource(R.string.mochi_search) else cancelText,
-                            enabled = true,
+                            label = if (opening) openText else cancelText,
+                            enabled = enabled,
                             height = height,
                             container = Color.Transparent,
-                            onClick = if (opening) onExpand else cancel,
+                            onClick = if (opening) open else cancel,
                         ) {
                             if (opening) MagnifierGlyph(hint) else ClearGlyph(cs.onSurface, glyphSize = 12.dp, stroke = 1.8.dp)
                         }

@@ -360,6 +360,9 @@ fun BarSearchRow(query: String, onQueryChange: (String) -> Unit, onFilter: () ->
 | `onSearch` | `(String) -> Unit` | `{}` | 软键盘触发 `ImeAction.Search` 时的回调 |
 | `onCancel` | `() -> Unit` | `{}` | 点击右侧圆形 `✕` 按钮清空并失焦后的回调 |
 | `height` | `Dp` | `MochiSearchBarDefaults.Height`（`36.dp`） | 输入胶囊与右侧圆形 `✕` 按钮的高度；与顶栏按钮并排时传 `MochiButtonDefaults.BarItemSize`（`44.dp`） |
+| `enabled` | `Boolean` | `true` | 两个重载共用。是否允许编辑、搜索及栏内按钮操作。 |
+| `editorModifier` | `Modifier` | `Modifier` | 两个重载共用。直接作用于真实 `BasicTextField`，不作用于胶囊或按钮。 |
+| `clearText` | `String` | `stringResource(R.string.mochi_clear)` | 两个重载共用。框内清除钮的无障碍说明。 |
 
 `MochiSearchBarDefaults` 常量：
 
@@ -371,7 +374,13 @@ fun BarSearchRow(query: String, onQueryChange: (String) -> Unit, onFilter: () ->
 
 原重载保留旧布局。两个版本中，框内清除钮只调用 `onQueryChange("")`，不结束编辑。独立圆形关闭钮依次清空查询、释放编辑焦点、通知调用方，各一次。系统取消、滑出热区（包括再滑回）、手势不完整或抬起已被消费都不会关闭搜索。读屏点击独立生效，即使此时手指正按住编辑区。`MochiSearchOverlay` 只转发关闭请求，不再重复清空或清焦。
 
+外层布局用 `modifier`，可编辑节点的标签和读屏说明用 `editorModifier`，不要替换原有文本语义。禁用会结束当前编辑会话，不改变 `query` 或 `expanded`。搜索栏不再接收输入、键盘搜索、打开、清除或取消操作，旧会话的操作也不会在重新启用时生效。宿主仍可更新文本或收起搜索栏。重新启用本身不请求焦点，可点输入框或重新展开。
+
 ```kotlin
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 @Composable
 fun SettingsSearch(query: String, update: (String) -> Unit, inTopBar: Boolean) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -381,6 +390,9 @@ fun SettingsSearch(query: String, update: (String) -> Unit, inTopBar: Boolean) {
         expanded = expanded,
         onExpandedChange = { expanded = it },
         collapseToIcon = inTopBar,
+        editorModifier = Modifier.testTag("settings.query").semantics { contentDescription = "设置筛选条件" },
+        openText = "搜索设置",
+        clearText = "清除筛选条件",
         height = if (inTopBar) MochiButtonDefaults.BarItemSize else 48.dp,
     )
 }
@@ -392,6 +404,7 @@ fun SettingsSearch(query: String, update: (String) -> Unit, inTopBar: Boolean) {
 | `onExpandedChange` | `(Boolean) -> Unit` | 必填 | 调用方回写目标。此重载用 `false` 代替 `onCancel`，无需再次清空。 |
 | `collapseToIcon` | `Boolean` | `true` | 收至栏尾放大镜；`false` 保留整条输入框，聚焦即展开。 |
 | `height` | `Dp` | `MochiButtonDefaults.Height`（`48.dp`） | 输入胶囊高度与关闭钮直径。 |
+| `openText` | `String` | `stringResource(R.string.mochi_search)` | 只命名收起时的放大镜，独立关闭钮仍使用 `cancelText`。 |
 
 提供有界宽度，留足编辑区、`8.dp` 间隔和关闭钮的位置。有底栏时用顶栏；无底栏的二级页把完整输入框放在底部，避让导航栏与软键盘。搜索栏放在带键的过滤结果之外。拉伸、黏连、拉细、分裂共用同一可反向的进度；减动时直接到达目标。玻璃取样栏背景，否则以纯色绘制。`NavBarPage` 演示分组与行按稳定键过滤，不另建输入框。
 
@@ -476,13 +489,15 @@ Box(Modifier.fillMaxSize()) {
 | `query` | `String` | 必填 | 当前搜索词文本 |
 | `onQueryChange` | `(String) -> Unit` | 必填 | 搜索词输入或清空时的回调 |
 | `modifier` | `Modifier` | `Modifier` | 作用于全屏浮层宿主的修饰符 |
-| `enabled` | `Boolean` | `true` | 是否响应下拉收起、背景点击关闭与右侧收起按钮交互 |
+| `enabled` | `Boolean` | `true` | 控制内部搜索栏、下拉和背景点击。禁用时仍可点独立的「收起」退出，不清空查询。`content` 内的交互由调用方管理。 |
 | `placeholder` | `String` | `"搜索"` | 传给内部 `44.dp` `MochiSearchBar` 的占位提示文本 |
 | `backdrop` | `MochiBackdrop?` | `LocalMochiBackdrop.current` | Android 12+ 下在浮层后方模糊采样的同级页面背景来源 |
 | `blurRadius` | `Dp` | `MochiSearchOverlayDefaults.BlurRadius` | 全屏背景毛玻璃高斯模糊半径 |
 | `onSearch` | `(String) -> Unit` | `{}` | 软键盘触发 `ImeAction.Search` 时的回调 |
 | `colors` | `MochiSearchOverlayColors` | `MochiSearchOverlayDefaults.colors()` | 毛玻璃底色、回退底色、顶部搜索栏底色与前景色配置 |
 | `progressOverride` | `(() -> Float)?` | `null` | 可选的外部展开进度覆盖回调（`0f..1f`），用于确定性帧采样测试 |
+| `editorModifier` | `Modifier` | `Modifier` | 传给内部搜索栏的 `BasicTextField`。 |
+| `clearText` | `String` | `stringResource(R.string.mochi_clear)` | 内部搜索栏清除钮的无障碍说明。 |
 | `content` | `@Composable ColumnScope.(pullDismissFraction: Float) -> Unit` | 必填 | 搜索建议与结果插槽，参数传入归一化下拉收起进度（`0f..1f`） |
 
 `MochiSearchOverlayDefaults` 常量：

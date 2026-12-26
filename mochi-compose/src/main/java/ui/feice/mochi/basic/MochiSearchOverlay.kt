@@ -51,11 +51,13 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import ui.feice.mochi.R
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.effect.content.forPixels
@@ -99,13 +101,15 @@ private class SearchPullOrigin {
  * @param query 搜索词
  * @param onQueryChange 搜索词变更回调
  * @param modifier 外层修饰符
- * @param enabled 是否响应交互
+ * @param enabled 是否允许编辑、下拉和点背景收起；独立「收起」按钮仍可退出，不清空查询
  * @param placeholder 搜索框占位提示
  * @param backdrop 背景模糊来源
  * @param blurRadius 背景毛玻璃半径
  * @param onSearch 提交搜索回调
  * @param colors 浮层配色
  * @param progressOverride 外部展开进度覆盖（`0f..1f`），用于帧采样测试
+ * @param editorModifier 直接传给搜索栏的输入节点
+ * @param clearText 框内清除钮的无障碍说明
  * @param content 搜索建议与结果插槽，传入下拉收起进度（`0f..1f`）
  */
 @Composable
@@ -122,8 +126,10 @@ public fun MochiSearchOverlay(
     onSearch: (String) -> Unit = {},
     colors: MochiSearchOverlayColors = MochiSearchOverlayDefaults.colors(),
     progressOverride: (() -> Float)? = null,
+    editorModifier: Modifier = Modifier,
+    clearText: String = stringResource(R.string.mochi_clear),
     content: @Composable ColumnScope.(pullDismissFraction: Float) -> Unit,
-) {
+): Unit {
     val reduceMotion by rememberUpdatedState(mochiReduceMotion())
     val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
     val focusManager = LocalFocusManager.current
@@ -142,6 +148,15 @@ public fun MochiSearchOverlay(
     val thresholdPx = with(density) { MochiSearchOverlayDefaults.PullDismissThreshold.toPx() }
     val maxPullBandPx = with(density) { 96.dp.toPx() }
     val controlPxSpec = remember { MochiMotionTokens.Control.forPixels() }
+
+    // 下拉途中禁用可能没有后续 fling；不能让收起按钮停在已经淡出的主体中。
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            rawPullPx = 0f
+            armed = false
+            pullY.snapTo(0f)
+        }
+    }
 
     LaunchedEffect(expanded, reduceMotion, progressOverride != null) {
         if (progressOverride != null) return@LaunchedEffect
@@ -222,7 +237,7 @@ public fun MochiSearchOverlay(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (rawPullPx > 0f) {
+                if (enabled && rawPullPx > 0f) {
                     settlePull(available.y)
                     return available
                 }
@@ -375,6 +390,9 @@ public fun MochiSearchOverlay(
                                 onSearch = onSearch,
                                 onCancel = { currentOnExpandedChange(false) },
                                 height = 44.dp,
+                                enabled = enabled && expanded,
+                                editorModifier = editorModifier,
+                                clearText = clearText,
                             )
                         }
                     }
@@ -383,7 +401,7 @@ public fun MochiSearchOverlay(
                             focusManager.clearFocus()
                             currentOnExpandedChange(false)
                         },
-                        enabled = enabled,
+                        enabled = expanded,
                         style = MochiButtonStyle.Tonal,
                         minHeight = 44.dp,
                     ) {

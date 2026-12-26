@@ -360,6 +360,9 @@ fun BarSearchRow(query: String, onQueryChange: (String) -> Unit, onFilter: () ->
 | `onSearch` | `(String) -> Unit` | `{}` | Callback invoked on the IME `Search` action |
 | `onCancel` | `() -> Unit` | `{}` | Callback invoked after tapping the circular `✕` button to clear and unfocus |
 | `height` | `Dp` | `MochiSearchBarDefaults.Height` (`36.dp`) | Height of both the input capsule and the focused circular `✕` button; pass `MochiButtonDefaults.BarItemSize` (`44.dp`) alongside top-bar buttons |
+| `enabled` | `Boolean` | `true` | Enables editing, search and the bar's actions in both overloads. |
+| `editorModifier` | `Modifier` | `Modifier` | Applied to the actual `BasicTextField` in both overloads, not to the capsule or buttons. |
+| `clearText` | `String` | `stringResource(R.string.mochi_clear)` | Accessibility label for the inner clear button in both overloads. |
 
 `MochiSearchBarDefaults` constants:
 
@@ -371,7 +374,13 @@ fun BarSearchRow(query: String, onQueryChange: (String) -> Unit, onFilter: () ->
 
 The original overload keeps its layout. In either version the inner clear button only calls `onQueryChange("")` and leaves editing active. The separate circular close button clears the query, releases editor focus and notifies the caller once, in that order. A system cancellation, leaving the touch target (even if the finger returns), an incomplete gesture or a consumed release does not close search. The accessibility click is independent, including while a finger rests on the editor. `MochiSearchOverlay` forwards the close request without repeating the clear or blur.
 
+Use `modifier` for placement and `editorModifier` for a tag or label on the editable node. Do not replace its text semantics. Disabling ends the current editing session without changing `query` or `expanded`. The bar rejects input, IME search, open, clear and cancel, including actions left over from that session. The host can still update the text or collapse the bar. Re-enabling alone does not request focus; tap the field or expand again.
+
 ```kotlin
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 @Composable
 fun SettingsSearch(query: String, update: (String) -> Unit, inTopBar: Boolean) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -381,6 +390,9 @@ fun SettingsSearch(query: String, update: (String) -> Unit, inTopBar: Boolean) {
         expanded = expanded,
         onExpandedChange = { expanded = it },
         collapseToIcon = inTopBar,
+        editorModifier = Modifier.testTag("settings.query").semantics { contentDescription = "Settings filter" },
+        openText = "Search settings",
+        clearText = "Clear filter",
         height = if (inTopBar) MochiButtonDefaults.BarItemSize else 48.dp,
     )
 }
@@ -392,6 +404,7 @@ fun SettingsSearch(query: String, update: (String) -> Unit, inTopBar: Boolean) {
 | `onExpandedChange` | `(Boolean) -> Unit` | Required | Write the target back. `false` replaces `onCancel` in this overload; do not clear again. |
 | `collapseToIcon` | `Boolean` | `true` | Collapse to the end magnifier; `false` keeps a full field that expands on focus. |
 | `height` | `Dp` | `MochiButtonDefaults.Height` (`48.dp`) | Shared capsule height and close diameter. |
+| `openText` | `String` | `stringResource(R.string.mochi_search)` | Accessibility label for the collapsed magnifier only. `cancelText` still labels the separate close button. |
 
 Reserve a bounded slot wide enough for the editor, `8.dp` gap and close button. Use the top bar with a dock; on secondary pages without the dock, place the full field above the navigation bar and IME. Keep it outside keyed results. Stretch, adhesion, neck thinning and separation share one reversible progress value; reduced motion goes straight to the target. Glass uses the bar backdrop, otherwise the shapes use a solid fill. `NavBarPage` illustrates keyed group and row filtering, not a second input.
 
@@ -476,13 +489,15 @@ Box(Modifier.fillMaxSize()) {
 | `query` | `String` | Required | Current search query string |
 | `onQueryChange` | `(String) -> Unit` | Required | Invoked when the query text changes or is cleared |
 | `modifier` | `Modifier` | `Modifier` | Modifier applied to the full-screen overlay host |
-| `enabled` | `Boolean` | `true` | Enables pull-down gestures, backdrop tap dismissal, and the trailing dismiss button |
+| `enabled` | `Boolean` | `true` | Enables the internal bar, pull-down and backdrop dismissal. The separate trailing dismiss button still closes without clearing the query. The caller controls interaction in `content`. |
 | `placeholder` | `String` | `"搜索"` | Placeholder text passed to the internal `44.dp` `MochiSearchBar` |
 | `backdrop` | `MochiBackdrop?` | `LocalMochiBackdrop.current` | Sibling page backdrop blurred behind the overlay on Android 12+ |
 | `blurRadius` | `Dp` | `MochiSearchOverlayDefaults.BlurRadius` | Full-screen backdrop Gaussian blur radius |
 | `onSearch` | `(String) -> Unit` | `{}` | Invoked on the IME `Search` action |
 | `colors` | `MochiSearchOverlayColors` | `MochiSearchOverlayDefaults.colors()` | Frosted/fallback overlay, search bar container, and foreground colors |
 | `progressOverride` | `(() -> Float)?` | `null` | Optional external expansion progress override (`0f..1f`) for deterministic frame testing |
+| `editorModifier` | `Modifier` | `Modifier` | Passed to the internal bar's `BasicTextField`. |
+| `clearText` | `String` | `stringResource(R.string.mochi_clear)` | Accessibility label for the internal clear button. |
 | `content` | `@Composable ColumnScope.(pullDismissFraction: Float) -> Unit` | Required | Suggestions and results slot receiving normalized pull-to-dismiss progress (`0f..1f`) |
 
 `MochiSearchOverlayDefaults` constants:

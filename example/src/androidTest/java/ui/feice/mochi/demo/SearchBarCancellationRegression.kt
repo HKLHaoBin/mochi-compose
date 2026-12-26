@@ -56,6 +56,7 @@ import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSearchOverlay
 import ui.feice.mochi.basic.MochiSearchOverlayDefaults
+import ui.feice.mochi.basic.MochiSearchOverlayWithEditor
 import ui.feice.mochi.theme.MochiTheme
 
 class SearchBarCancellationRegression {
@@ -563,12 +564,71 @@ class SearchBarCancellationRegression {
     }
 
     @Test
+    fun overlayPreservesDefaultNamedTrailingAndFullPositionalCalls() {
+        var form by mutableStateOf("defaults")
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                MochiTheme {
+                    when (form) {
+                        "defaults" -> MochiSearchOverlay(
+                            true, {}, "defaults", {},
+                            content = { fraction -> SideEffect { pullFraction = fraction } },
+                        )
+                        "named" -> MochiSearchOverlay(
+                            expanded = true,
+                            onExpandedChange = {},
+                            query = "named",
+                            onQueryChange = {},
+                            placeholder = "Find mail",
+                            content = { fraction -> SideEffect { pullFraction = fraction } },
+                        )
+                        "trailing" -> MochiSearchOverlay(true, {}, "trailing", {}) { fraction ->
+                            SideEffect { pullFraction = fraction }
+                        }
+                        // 第 13 个位置实参必须仍是括号内的 content，而不是 editorModifier。
+                        else -> MochiSearchOverlay(
+                            true,
+                            {},
+                            "positional",
+                            { events += "query:$it" },
+                            Modifier.testTag("overlay"),
+                            true,
+                            "Find mail",
+                            null,
+                            0.dp,
+                            { events += "search:$it" },
+                            MochiSearchOverlayDefaults.colors(),
+                            { 1f },
+                            { fraction -> SideEffect { pullFraction = fraction } },
+                        )
+                    }
+                }
+            }
+        }
+        for (expected in listOf("defaults", "named", "trailing", "positional")) {
+            ui.runOnIdle {
+                if (form != expected) {
+                    pullFraction = Float.NaN
+                    form = expected
+                }
+            }
+            field.assertTextEquals(expected)
+            ui.runOnIdle { assertEquals(0f, pullFraction, 0f) }
+        }
+        ui.onNodeWithTag("overlay").assertExists()
+        field.performSemanticsAction(SemanticsActions.RequestFocus)
+        field.performImeAction()
+        field.performTextReplacement("updated")
+        ui.runOnIdle { assertEquals(listOf("search:positional", "query:updated"), events) }
+    }
+
+    @Test
     fun overlayDisabledEditorStillAllowsSeparateDismissWithoutClearing() {
         var expanded by mutableStateOf(true)
         ui.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 MochiTheme {
-                    MochiSearchOverlay(
+                    MochiSearchOverlayWithEditor(
                         expanded = expanded,
                         onExpandedChange = {
                             events += "expanded:$it"

@@ -95,6 +95,7 @@ private class SearchPullOrigin {
 
 /**
  * 搜索浮层：展开时背景模糊，支持在空白处或列表顶部下拉收起。
+ * 需要自定义输入节点或清除按钮说明时，使用 [MochiSearchOverlayWithEditor]。
  *
  * @param expanded 是否展开
  * @param onExpandedChange 展开状态变更回调
@@ -108,12 +109,49 @@ private class SearchPullOrigin {
  * @param onSearch 提交搜索回调
  * @param colors 浮层配色
  * @param progressOverride 外部展开进度覆盖（`0f..1f`），用于帧采样测试
- * @param editorModifier 直接传给搜索栏的输入节点
- * @param clearText 框内清除钮的无障碍说明
  * @param content 搜索建议与结果插槽，传入下拉收起进度（`0f..1f`）
  */
 @Composable
 public fun MochiSearchOverlay(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    placeholder: String = "搜索",
+    backdrop: MochiBackdrop? = LocalMochiBackdrop.current,
+    blurRadius: Dp = MochiSearchOverlayDefaults.BlurRadius,
+    onSearch: (String) -> Unit = {},
+    colors: MochiSearchOverlayColors = MochiSearchOverlayDefaults.colors(),
+    progressOverride: (() -> Float)? = null,
+    content: @Composable ColumnScope.(pullDismissFraction: Float) -> Unit,
+) {
+    MochiSearchOverlayWithEditor(
+        expanded = expanded,
+        onExpandedChange = onExpandedChange,
+        query = query,
+        onQueryChange = onQueryChange,
+        modifier = modifier,
+        enabled = enabled,
+        placeholder = placeholder,
+        backdrop = backdrop,
+        blurRadius = blurRadius,
+        onSearch = onSearch,
+        colors = colors,
+        progressOverride = progressOverride,
+        content = content,
+    )
+}
+
+/**
+ * 可自定义编辑器的 [MochiSearchOverlay]。独立命名以保留原入口 [content] 的位置和尾随 lambda 写法。
+ *
+ * @param editorModifier 直接传给搜索栏的输入节点
+ * @param clearText 框内清除钮的无障碍说明
+ */
+@Composable
+public fun MochiSearchOverlayWithEditor(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     query: String,

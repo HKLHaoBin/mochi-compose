@@ -496,9 +496,30 @@ Box(Modifier.fillMaxSize()) {
 | `onSearch` | `(String) -> Unit` | `{}` | Invoked on the IME `Search` action |
 | `colors` | `MochiSearchOverlayColors` | `MochiSearchOverlayDefaults.colors()` | Frosted/fallback overlay, search bar container, and foreground colors |
 | `progressOverride` | `(() -> Float)?` | `null` | Optional external expansion progress override (`0f..1f`) for deterministic frame testing |
+| `content` | `@Composable ColumnScope.(pullDismissFraction: Float) -> Unit` | Required | Suggestions and results slot receiving normalized pull-to-dismiss progress (`0f..1f`) |
+
+`MochiSearchOverlay` keeps its original parameter order and defaults. You can pass `content` by name, as a trailing lambda, or as the 13th positional argument inside the parentheses, immediately after `progressOverride`.
+
+To tag the editor or label the clear button, use `MochiSearchOverlayWithEditor` from the same package. Both entry points share one implementation. Only the editor-specific entry accepts these two optional parameters before `content`:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
 | `editorModifier` | `Modifier` | `Modifier` | Passed to the internal bar's `BasicTextField`. |
 | `clearText` | `String` | `stringResource(R.string.mochi_clear)` | Accessibility label for the internal clear button. |
-| `content` | `@Composable ColumnScope.(pullDismissFraction: Float) -> Unit` | Required | Suggestions and results slot receiving normalized pull-to-dismiss progress (`0f..1f`) |
+
+```kotlin
+import androidx.compose.ui.platform.testTag
+import ui.feice.mochi.basic.MochiSearchOverlayWithEditor
+
+MochiSearchOverlayWithEditor(
+    expanded = expanded,
+    onExpandedChange = { expanded = it },
+    query = query,
+    onQueryChange = { query = it },
+    editorModifier = Modifier.testTag("mail.query"),
+    clearText = "Clear mail search",
+) { Text("Recent searches") }
+```
 
 `MochiSearchOverlayDefaults` constants:
 

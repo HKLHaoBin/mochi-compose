@@ -496,9 +496,30 @@ Box(Modifier.fillMaxSize()) {
 | `onSearch` | `(String) -> Unit` | `{}` | 软键盘触发 `ImeAction.Search` 时的回调 |
 | `colors` | `MochiSearchOverlayColors` | `MochiSearchOverlayDefaults.colors()` | 毛玻璃底色、回退底色、顶部搜索栏底色与前景色配置 |
 | `progressOverride` | `(() -> Float)?` | `null` | 可选的外部展开进度覆盖回调（`0f..1f`），用于确定性帧采样测试 |
+| `content` | `@Composable ColumnScope.(pullDismissFraction: Float) -> Unit` | 必填 | 搜索建议与结果插槽，参数传入归一化下拉收起进度（`0f..1f`） |
+
+`MochiSearchOverlay` 保留原参数顺序和默认值。`content` 可按名称传入、写成尾随 lambda，也可在括号内紧接 `progressOverride` 作为第 13 个位置实参传入。
+
+需要标记输入节点或自定义清除钮说明时，使用同包的 `MochiSearchOverlayWithEditor`。两个入口共用同一实现，只有新入口在 `content` 前接受以下两个可选参数：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
 | `editorModifier` | `Modifier` | `Modifier` | 传给内部搜索栏的 `BasicTextField`。 |
 | `clearText` | `String` | `stringResource(R.string.mochi_clear)` | 内部搜索栏清除钮的无障碍说明。 |
-| `content` | `@Composable ColumnScope.(pullDismissFraction: Float) -> Unit` | 必填 | 搜索建议与结果插槽，参数传入归一化下拉收起进度（`0f..1f`） |
+
+```kotlin
+import androidx.compose.ui.platform.testTag
+import ui.feice.mochi.basic.MochiSearchOverlayWithEditor
+
+MochiSearchOverlayWithEditor(
+    expanded = expanded,
+    onExpandedChange = { expanded = it },
+    query = query,
+    onQueryChange = { query = it },
+    editorModifier = Modifier.testTag("mail.query"),
+    clearText = "清除邮件搜索词",
+) { Text("最近搜索") }
+```
 
 `MochiSearchOverlayDefaults` 常量：
 

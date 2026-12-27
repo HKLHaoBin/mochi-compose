@@ -147,9 +147,38 @@ public fun MochiSwipeRow(
     actionWidth: Dp = 76.dp,
     background: Color = MochiListDefaults.colors().container,
     hapticProfile: MochiHapticProfile = MochiHapticProfile.Inherit,
+    content: @Composable () -> Unit,
+) {
+    MochiSwipeRow(
+        actions = actions,
+        modifier = modifier,
+        leadingActions = leadingActions,
+        fullSwipe = fullSwipe,
+        fullSwipeFraction = fullSwipeFraction,
+        dividerInset = dividerInset,
+        actionWidth = actionWidth,
+        background = background,
+        hapticProfile = hapticProfile,
+        content = content,
+        state = rememberMochiSwipeRowState(),
+        onOpenChanged = null,
+    )
+}
+
+@Composable
+public fun MochiSwipeRow(
+    actions: List<MochiSwipeAction>,
+    modifier: Modifier = Modifier,
+    leadingActions: List<MochiSwipeAction> = emptyList(),
+    fullSwipe: Boolean = true,
+    fullSwipeFraction: Float = 0.6f,
+    dividerInset: Dp = MochiListDefaults.RowPadding,
+    actionWidth: Dp = 76.dp,
+    background: Color = MochiListDefaults.colors().container,
+    hapticProfile: MochiHapticProfile = MochiHapticProfile.Inherit,
+    content: @Composable () -> Unit,
     state: MochiSwipeRowState = rememberMochiSwipeRowState(),
     onOpenChanged: ((Boolean) -> Unit)? = null,
-    content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val cardClip = LocalListCardClip.current
@@ -481,20 +510,24 @@ public fun MochiSwipeRow(
                         }
                         when {
                             effOpenPx > 0f && cur < 0f && toward -> {
-                                setOpened(true)
                                 SwipeRowGroup.opened(closeSelf)
-                                scope.launch {
-                                    if (offset.value != cur) offset.snapTo(cur)
-                                    offset.animateTo(-effOpenPx, openOffsetSpec, initialVelocity = v)
+                                setOpened(true)
+                                if (opened) {
+                                    scope.launch {
+                                        if (offset.value != cur) offset.snapTo(cur)
+                                        offset.animateTo(-effOpenPx, openOffsetSpec, initialVelocity = v)
+                                    }
                                 }
                             }
 
                             effLeadPx > 0f && cur > 0f && toward -> {
-                                setOpened(true)
                                 SwipeRowGroup.opened(closeSelf)
-                                scope.launch {
-                                    if (offset.value != cur) offset.snapTo(cur)
-                                    offset.animateTo(effLeadPx, openOffsetSpec, initialVelocity = v)
+                                setOpened(true)
+                                if (opened) {
+                                    scope.launch {
+                                        if (offset.value != cur) offset.snapTo(cur)
+                                        offset.animateTo(effLeadPx, openOffsetSpec, initialVelocity = v)
+                                    }
                                 }
                             }
 

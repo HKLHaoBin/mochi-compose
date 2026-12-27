@@ -214,7 +214,7 @@ public fun MochiSwipeRow(
     fun setOpened(value: Boolean) {
         if (opened == value) return
         opened = value
-        currentOnOpenChanged.value?.invoke(value)
+        currentOnOpenChanged?.invoke(value)
     }
 
     fun close(velocity: Float = 0f, startOffset: Float? = null) {

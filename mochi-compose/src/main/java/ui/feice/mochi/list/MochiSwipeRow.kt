@@ -100,6 +100,27 @@ public class MochiSwipeAction(
     public val icon: (@Composable (tint: Color) -> Unit)? = null,
 )
 
+@Stable
+public class MochiSwipeRowState internal constructor() {
+    private var closeAction: (() -> Unit)? = null
+
+    /** Close the row through the fork-owned animation and swipe-group lifecycle. */
+    public fun close() {
+        closeAction?.invoke()
+    }
+
+    internal fun bindCloseAction(action: () -> Unit) {
+        closeAction = action
+    }
+
+    internal fun unbindCloseAction(action: () -> Unit) {
+        if (closeAction === action) closeAction = null
+    }
+}
+
+@Composable
+public fun rememberMochiSwipeRowState(): MochiSwipeRowState = remember { MochiSwipeRowState() }
+
 /**
  * 能左右滑出操作按钮的一行（iOS 列表的 swipe actions，iOS 26 的样子：一颗颗分开的胶囊按钮）：
  * - 左滑跟手，露出右侧的操作 [actions]；右滑露出左侧的操作 [leadingActions]（「标为已读」「置顶」那种）
@@ -126,6 +147,8 @@ public fun MochiSwipeRow(
     actionWidth: Dp = 76.dp,
     background: Color = MochiListDefaults.colors().container,
     hapticProfile: MochiHapticProfile = MochiHapticProfile.Inherit,
+    state: MochiSwipeRowState = rememberMochiSwipeRowState(),
+    onOpenChanged: ((Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -147,6 +170,7 @@ public fun MochiSwipeRow(
     val feedback = rememberMochiFeedback(hapticProfile)
     val currentActions by rememberUpdatedState(actions)
     val currentLeading by rememberUpdatedState(leadingActions)
+    val currentOnOpenChanged by rememberUpdatedState(onOpenChanged)
     val slotPx = with(density) { actionWidth.toPx() }
     val openPx = slotPx * actions.size
     val leadPx = slotPx * leadingActions.size
@@ -158,8 +182,14 @@ public fun MochiSwipeRow(
     val closeRef = remember { arrayOfNulls<(Float) -> Unit>(1) }
     val closeSelf: () -> Unit = remember { { closeRef[0]?.invoke(0f) } }
 
+    fun setOpened(value: Boolean) {
+        if (opened == value) return
+        opened = value
+        currentOnOpenChanged.value?.invoke(value)
+    }
+
     fun close(velocity: Float = 0f, startOffset: Float? = null) {
-        opened = false
+        setOpened(false)
         scope.launch {
             if (startOffset != null && offset.value != startOffset) offset.snapTo(startOffset)
             offset.animateTo(0f, closeOffsetSpec, initialVelocity = velocity)
@@ -171,6 +201,10 @@ public fun MochiSwipeRow(
         SwipeRowGroup.closed(closeSelf)
     }
     closeRef[0] = { v -> close(v) }
+    DisposableEffect(state, closeSelf) {
+        state.bindCloseAction(closeSelf)
+        onDispose { state.unbindCloseAction(closeSelf) }
+    }
     DisposableEffect(Unit) { onDispose { SwipeRowGroup.closed(closeSelf) } }
 
     fun pop(key: Int) {
@@ -210,7 +244,7 @@ public fun MochiSwipeRow(
             return
         }
         removing = true
-        opened = false
+        setOpened(false)
         SwipeRowGroup.closed(closeSelf)
         val armT = anims.obtainArmT()
         val collapse = anims.obtainCollapse()
@@ -328,7 +362,7 @@ public fun MochiSwipeRow(
                         1
                     }
                     SwipeRowGroup.opened(closeSelf)
-                    opened = true
+                    setOpened(true)
                     // 单协程串行消费最新拖动目标，避免每帧 launch snapTo 与松手 animateTo 竞争 MutatorMutex 导致卡半开
                     var lastClamped = start
                     val dragChannel = Channel<Float>(Channel.CONFLATED)
@@ -447,7 +481,7 @@ public fun MochiSwipeRow(
                         }
                         when {
                             effOpenPx > 0f && cur < 0f && toward -> {
-                                opened = true
+                                setOpened(true)
                                 SwipeRowGroup.opened(closeSelf)
                                 scope.launch {
                                     if (offset.value != cur) offset.snapTo(cur)
@@ -456,7 +490,7 @@ public fun MochiSwipeRow(
                             }
 
                             effLeadPx > 0f && cur > 0f && toward -> {
-                                opened = true
+                                setOpened(true)
                                 SwipeRowGroup.opened(closeSelf)
                                 scope.launch {
                                     if (offset.value != cur) offset.snapTo(cur)
